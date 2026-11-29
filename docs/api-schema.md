@@ -69,7 +69,7 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 | 校验 | 归属 |
 |---|---|
 | 最小单位、委托类型、柜台限流、**交易所申报数量规则**（100 股整数倍 / 科创板 200 股起等） | **网关内**（通道侧纯函数，两个实现共用） |
-| 数量上限、集中度、T+1、止损 | **RiskPolicy**（进程内裁决，规则源在 risk 服务） |
+| 数量上限、集中度、T+1、止损 | **`risk.RiskEngine.CheckOrder`**（core 进程内裁决，规则源在 risk 服务） |
 
 > ✅ **本仓腿已落（2026-10-24，R5）**：申报数量规则抽为通道侧纯函数 `internal/gateway/lot`（无 I/O），Mock 已改调同一份；core 的 `risk.ValidateOrderQuantity` 尚未退役、XTP 全量适配器尚未接入（归 X6c 跨仓腿）。规则**归通道侧**，网关**不 import 风控裁决**。
 
@@ -240,7 +240,7 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 
 ## 5. 不提供什么（边界）
 
-- 不做风控裁决（`RiskPolicy.CheckOrder` 在 core / risk，网关不 import）
+- 不做风控裁决（`risk.RiskEngine.CheckOrder` 在 core / risk，网关不 import）
 - 不做策略
 - 不做订单簿 / 撮合（回测撮合在 core）
 - 不持有订单真相（只透传柜台状态；订单持久化在 core `quant`，最终归属 U2）
