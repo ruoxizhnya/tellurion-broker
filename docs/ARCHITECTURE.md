@@ -239,6 +239,7 @@ type HealthChecker interface {
 | `ackstore/pg.go`（施工 ③） | `AckStore` 的 PG 实现：原子 `Reserve`（`INSERT ... ON CONFLICT DO NOTHING RETURNING`）、`SaveAck`（只更新已占位行）、`Load`、`Durable=true`、`Migrate` |
 | `ackstore/retention.go`（G2） | 保留期清理（裁决 ⑨）：`DefaultRetention=90 天（暂定）`、`MaxCleanupBatch=5000`、只删 `ack IS NOT NULL` 且超期的行（未回执行永不清）；`cmd/brokergateway` 在给了 `BROKER_DATABASE_DSN` 时启动进程内 24h 周期任务 |
 | `reconcile/reconcile.go`（施工 ②） | 快照口径对账纯函数：两侧共用 `AccountSnapshot`（F6），七类差异 × 三级严重度，容差沿用 core 迁出口径（现金 0.01 / 数量 0 / 市值 0.5% 仅数量相符时比 / 费用 0.01 / 时间漂移 60s），nil / 账户不符 / 重复标的 fail-loud，固定发射顺序，零差异返回空非 nil |
+| `reconcile/gate.go`（v2.0 `I-V17.P4`，2026-12-01） | 差异的出口闸（ADR-048 D4）：`GateForTCA` 先做**分类完整性**校验（`kind`/`severity` 不在词表 → `ErrDiscrepancyUnclassified`，整批拒绝），再给发布结论（存在未处置 critical，或严格口径下的 warning → `Publishable=false`；零值策略 = 严格口径，`AllowWarnings` 须显式打开）。纯函数，输出 `Counts`（按词表序）+ `Blocking`（输入序） |
 | `lot/sizing.go`（施工 ④） | 申报数量纯函数（R5）：`Size`（目标权重 × 资金 / 持仓 ÷ 价格 → **向下取整**到申报单位；涨跌停带、超可用数量、超资金、0 手各自拒单）+ `ValidateQuantity`（显式数量的申报单位校验）；无 I/O、无时钟、无全局状态 |
 
 **能跑 vs 只是接口就位**
@@ -265,6 +266,7 @@ type HealthChecker interface {
 | `XTPTrader` **装配闸**（构造期缺幂等 / 对账 / 健康任一 → error，即「无幂等键不接真钱」护栏） | ✅ 有测试（X6c 施工 ②）；**并拒绝 `Durable()==false` 的内存实现**（施工 ③） |
 | `XTPTrader` **全方法 fail-closed**（已装配后恒 `channel_down`，零 fake success） | ✅ 有测试；SDK 真实实现 ⏸（X6c 挂起，ADR 0003：下单/撤单/查单/回报/心跳/重连/限流） |
 | 对账纯函数（快照口径 + **差异注入验收**九腿） | ✅ 有测试（X6b 施工 ②）；真实 broker 侧 `QuerySettlement` ⏸（随 X6c）；对账留痕进 risk 未接（X3，跨仓腿） |
+| 对账差异**出口闸**（分类完整性 + 「未处置禁发 TCA」） | ✅ 有测试（v2.0 `I-V17.P4`，`reconcile/gate.go`）；闸只给结论，留痕与告警仍归 risk（未接） |
 | core 消费方切换（旧 `LiveTrader` / `Broker` 退役） | ✅ 2026-11-10（`SVC-CORE-BROKER-RETIRE`：旧实现删除 + `pkg/live` 设禁；默认通道 = broker HTTP） |
 | 申报数量规则两实现共用同一份纯函数 | 🔶 纯函数 `internal/gateway/lot` 已落、**Mock 已改调**（施工 ④）；XTP 全量适配器接入归 X6c（SDK 未做） |
 
@@ -285,5 +287,6 @@ type HealthChecker interface {
 > 本节只记**本仓在 v2.0 中会多做什么**，是目标而非现状；现行行为以上文与三份契约为准。v2.0 的唯一目标真相在 `tellurion-docs:docs/design/v2-0-target-architecture.md`，本仓不复制其正文；施工只认 `tellurion:docs/TASKS.md` 的工单，所需 ADR 未 `Accepted` 前不得当成已批准，未触发不建设。（2026-11-30 增补）
 
 - **本仓增量**：**无 v2.0 目标增量**；继续维持 Mock 边界。
+- **2026-12-01 订正（v2.0 W3 派单）**：`tellurion-docs` 实现设计 §1/§3 对本仓只分配 `I-V17.P4`（对账复用 + 差异出口闸，已落 `internal/reconcile/gate.go`）与 `I-V17.P1` 的「只回传 `arrival_price`」（被 contracts 缺字段阻塞，见 `docs/TASKS.md` → `BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH`）。**执行账本持久化不做**：ADR-048 D4/D5 已裁定唯一权威归 core `pkg/ledger`，本仓建镜像即双主（`db-schema.md` §1/§4/§5）。除此之外仍无 v2.0 目标增量。
 - **门禁关联**：真钱重开**不在 P0–P2 前置**；受 [`adr/0003`](adr/0003-真钱通道暂不实施与重开条件.md) 约束（P1~P5 同时取证 + 另立 X6c 工单 + 另立真钱形态 ADR）。
 - **不变边界**：网关不做风控、不改订单内容（除柜台最小单位换算）、不做本地交易真相；Mock 全绿 ≠ 实盘就绪。

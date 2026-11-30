@@ -51,11 +51,12 @@ core（订单意图 → RiskPolicy.CheckOrder 已裁决）
 
 ### 对账（日终）
 12. `QuerySettlement(accountID, asOf)` 取**账户快照**（现金 / 持仓 / 费用）→ 与 core 本地快照 `Reconcile` → 差异进 `risk` 的对账留痕。`Reconcile` 已落 `internal/reconcile`（纯函数，快照口径，F6；差异注入验收在册）——差异**分类与严重度判定**在本仓，**留痕与告警**归 risk（X3，未接）。
-13. 生产装配今天（core 侧）仍是**自检形态**：local 与 broker 用同一个视图，差异恒为零；真实 broker 侧 `QuerySettlement` 归 X6c 全量——届时本仓的注入差异验收腿是它的验收样板。
+13. **差异出口闸（v2.0 `I-V17.P4`）**：`reconcile.GateForTCA` 是账本→TCA 报告链的最后一道机械判据 —— 差异缺 `kind`/`severity`（含外部回传、旧版本报文）→ `ErrDiscrepancyUnclassified` **整批拒绝**；存在未处置 critical（或严格口径下的 warning）→ `Publishable=false`，禁止发布 TCA。闸只出结论，不写表、不告警。
+14. 生产装配今天（core 侧）仍是**自检形态**：local 与 broker 用同一个视图，差异恒为零；真实 broker 侧 `QuerySettlement` 归 X6c 全量——届时本仓的注入差异验收腿是它的验收样板。
 
 ### 熔断与紧急清仓
-14. `HealthCheck` 失败 → `channel_down` → 熔断：停止下单 + 告警；恢复需显式重连，不自动重试。
-15. `EmergencyFlatten(reason)`：逐标的真实提交并确认；每个 `Sold` 必须有成交依据，未确认进 `Skipped`；未实现 → `not_supported`，**禁止伪造成功**。
+15. `HealthCheck` 失败 → `channel_down` → 熔断：停止下单 + 告警；恢复需显式重连，不自动重试。
+16. `EmergencyFlatten(reason)`：逐标的真实提交并确认；每个 `Sold` 必须有成交依据，未确认进 `Skipped`；未实现 → `not_supported`，**禁止伪造成功**。
 
     - **清仓单 ID 必须区分轮次**：同一笔持仓反复清仓用同一个 `ClientOrderID`（重入幂等，不重复下单）；但持仓卖掉后**又建回来**要用新 ID——否则会重放上一轮的已成交回执，把一笔**根本没下单**的持仓报成清仓成功（伪造成功）。实现用**持仓代次**参与 ID。
     - **重放的那一单不能算作本次清仓的凭据**：它对应的是上一次的操作 → 只能进 `Skipped`。
@@ -71,6 +72,7 @@ core（订单意图 → RiskPolicy.CheckOrder 已裁决）
 | 柜台断连 | 单发不出去 | `channel_down` 熔断 + 告警，不静默重试 |
 | 未实现能力返回成功形状 | kill-switch 显示「已清仓」而没卖 | 未实现 → `not_supported`；`Sold` 必须有成交依据 |
 | 对账跑成「自己对自己」 | 差异恒零，假绿 | 真实 broker 侧 `QuerySettlement` + 人为注入差异的验收腿（本仓 `internal/reconcile` 已按此口径建测试） |
+| 差异未分类 / 未处置仍发布 TCA | 成本结论建立在残缺对账上 | `reconcile.GateForTCA`：分类缺失 → `ErrDiscrepancyUnclassified` 整批拒绝；未处置 critical/warning → `Publishable=false` |
 | 申报规则只在一个实现里 | Mock 放行、实盘被拒 | 规则归通道侧纯函数，两实现共用（R5） |
 | 归一化漏字段 | 上游拿到券商私有字段 | 契约禁 XTP 字段；适配器内消化 |
 | 密钥进库 / 进代码 / 进日志 | 泄露 | 环境变量 / 密钥管理；`Config` 脱敏；提交前扫描 |
