@@ -1,12 +1,12 @@
 ---
 status: active
-last-verified: 2026-11-11
-verified-by: 2026-11-11 文档对齐审计 —— 校准 §3-4 引用的 core 旧文件行号（`pkg/live/broker/xtp` 已于 2026-11-10 删除）与实现命名（`Mock` / core 旧名 `MockTrader`）；此前 G2 施工（部分索引 + 90 天保留期清理）、R2 裁决 + `broker.order_acks`（ADR 0002）
+last-verified: 2026-12-01
+verified-by: 2026-12-01 裁决落账（主任对本仓 v2.0 W3 派单的裁决）—— 订单/成交/持仓**不归本仓**已由 ADR-048 D4/D5 裁定（broker 不建执行账本镜像、只回传），U2 的 broker 腿据此关闭；§1/§4/§5 的「裁决前不建表；要建 exec 镜像必须先立 ADR」改为指向该 ADR，历史原文保留在 §5；未改代码与表结构；此前：2026-11-11 文档对齐审计 —— 校准 §3-4 引用的 core 旧文件行号（`pkg/live/broker/xtp` 已于 2026-11-10 删除）与实现命名（`Mock` / core 旧名 `MockTrader`）；此前 G2 施工（部分索引 + 90 天保留期清理）、R2 裁决 + `broker.order_acks`（ADR 0002）
 ---
 
 # DB Schema — tellurion-broker
 
-> **所有权声明**：本仓只持有一张**通道自有**的表 `broker.order_acks`（幂等映射的写前日志，ADR 0002）；**不持有订单 / 成交 / 持仓**——那些是**目标表·未建**（`quant.orders` / `fills` / `positions` / `portfolio_snapshot`——`tellurion:docs/SPEC.md` 模块化内核目标形态明标「尚未实施」，内联 DDL 亦无此表），**最终归属待裁**（U2，见 §5）——现状登记为 **core 的 `quant`**（**实盘运行域就是 core 进程**）；对账留痕归 `tellurion-risk`；通道配置加密存储，**不入库明文**。
+> **所有权声明**：本仓只持有一张**通道自有**的表 `broker.order_acks`（幂等映射的写前日志，ADR 0002）；**不持有订单 / 成交 / 持仓**——**已由 ADR-048 D4/D5 裁定（Accepted，2026-12-01）：执行账本（逐笔分解、`arrival_price`）的唯一权威归 core `pkg/ledger`，broker 不建执行账本镜像、只回传**；U2 的 broker 腿据此关闭（历史沿革见 §5）。订单/成交/持仓的落地表仍登记为 **core 的 `quant`**（`tellurion:docs/SPEC.md`「尚未实施」）；对账留痕归 `tellurion-risk`；通道配置加密存储，**不入库明文**。
 > 上级依据：`tellurion:docs/design/qt-decoupling/data-service-contract-and-ownership.md` §1 —— **DDL 只有一个 owner**，同一个 PG 实例、每服务一个 schema，将来拆库是"按 schema 搬走"而不是重写。
 > 本文件是本仓表结构的**唯一真相源**：代码里的建表语句与它不一致时，**改代码**；要改表结构，先改本文件（结构级变更还要立 ADR）。
 
@@ -17,7 +17,7 @@ verified-by: 2026-11-11 文档对齐审计 —— 校准 §3-4 引用的 core �
 | 数据 | 归属 | 说明 |
 |---|---|---|
 | `ClientOrderID → BrokerOrderID / ack` 幂等映射 | **本仓** `broker.order_acks`（ADR 0002，结构见 §1.1） | 发单前的写前日志：`(account_id, client_order_id)` 唯一 + 载荷指纹 + 当初的回执。跨重启 / 跨进程持久；不可用 → `idempotency_store_unavailable` 且**不发送** |
-| 订单 / 成交 / 持仓快照 | **目标表·未建**；最终归属待裁（U2，见 §5）——现状登记 **core `quant`**（实盘运行域） | 网关**只透传**，不做本地真相；将来建 `exec` 镜像须先立 ADR |
+| 订单 / 成交 / 持仓快照 | **不归本仓**（ADR-048 D4/D5，2026-12-01 Accepted） | 唯一权威 = core `pkg/ledger`；本仓**不建执行账本镜像**，只回传（`arrival_price` 等）。U2 的 broker 腿已据此关闭（§5） |
 | 通道配置（账户、连接参数） | 网关自有配置，**加密存储** | 密钥走环境 / 密钥管理，**禁止明文进库** |
 | 对账留痕 | `tellurion-risk`（`risk` schema） | 网关只提供 `QuerySettlement` 快照；`QueryFills` 用于审计，不是对账输入 |
 
@@ -26,6 +26,8 @@ verified-by: 2026-11-11 文档对齐审计 —— 校准 §3-4 引用的 core �
 > 把订单放进去等于让"只派活不裁决"的服务拥有交易真相。订单的真相落在 **core 的 `quant`**（**目标表·未建**，最终归属待裁 U2——见 §5）。
 >
 > 只有一种情况会变：将来要建**独立 `exec` schema** 做柜台状态的本地镜像 —— 那必须**先立 ADR**（数据归属变更属结构级），再改本文 §1，最后写迁移。
+>
+> **2026-12-01 裁决（订正上一条的适用范围）**：ADR-048 D4/D5 已把「逐笔分解归 core 权威账本、broker 只回传」裁死，因此本仓**不建执行账本镜像**（订单/成交/持仓/现金账本都不建）；上面那句「先立 ADR 再建 exec 镜像」的路径**已关闭**，不是「还没立」。若将来要重启，须先推翻 ADR-048 D4/D5（新 ADR 标 `Supersedes`），而不是在本仓直接建表。原文保留以备追溯。
 
 ### 1.1 `broker.order_acks`（本仓唯一的表）
 
@@ -79,15 +81,15 @@ CREATE INDEX IF NOT EXISTS order_acks_updated_at_acked_idx
 ## 4. 数据治理
 
 - **现状（2026-10-23，X6c 幂等持久化）**：`internal/gateway` 的 `Mock` 把订单 / 成交 / 持仓全放内存（`map` + `[]Fill`），这部分**没有 DDL**；本仓唯一的 DDL 是 `broker.order_acks`（`internal/ackstore/ddl.go`）。生产实现 `ackstore.PgStore`（pgx 连接池由调用方持有），`MemoryAckStore` 只用于开发 / 测试（`Durable=false`，进不了 XTP 装配闸）。
-- 订单 / 成交 / 持仓仍是**目标表·未建**，最终归属待裁（U2，见 §5；`run` 选项已排除，现状登记 core `quant`）；对账留痕归 `risk`。
+- 订单 / 成交 / 持仓**不归本仓**：ADR-048 D4/D5 已裁定唯一权威为 core `pkg/ledger`，本仓只回传（U2 的 broker 腿关闭，见 §5）；对账留痕归 `risk`。
 - `broker.order_acks` **只存幂等映射，不存订单真相**：不进成交 / 持仓 / 费用字段；必须进备份策略（丢失 = 重复下单风险）；保留期见 §5。
 - 通道配置（账户、连接参数、证书）**加密存储**，密钥走环境 / 密钥管理：**代码与库里都不许出现明文**（安全红线，高于任何便利）。
-- 若将来要建 `exec` schema（柜台状态的本地镜像）：**先立 ADR → 再改本文件 §1 → 最后写迁移**。顺序不能反，这是数据归属变更，属结构级。
+- **不建 `exec` schema（已裁定，非待定）**：ADR-048 D4/D5 已把执行账本收到 core，本仓建镜像即双主。要重启这条路径必须先以新 ADR `Supersedes` ADR-048 D4/D5，再改本文 §1，最后写迁移；顺序不能反（历史路径原文见 §5）。
 - 本仓**不做**数据修复类迁移：柜台是真相源，本地镜像只能重建，不能"修"。
 
 ## 5. 待定
 
-- 订单 / 成交 / 持仓快照的最终归属未裁决（U2，集中登记于 `tellurion:docs/design/qt-decoupling/repo-inventory.md` §3.1——单仓只留此指针）；裁决前不建表。
+- **订单 / 成交 / 持仓快照的最终归属（U2）：broker 腿已由 ADR-048 D4/D5 关闭**（2026-12-01，Accepted）——唯一权威 = core `pkg/ledger`，本仓不建表、只回传。**历史（保留追溯）**：裁决前本文写「最终归属待裁，裁决前不建表；要建 exec 镜像必须先立 ADR」，U2 集中登记于 `tellurion:docs/design/qt-decoupling/repo-inventory.md` §3.1。重开条件 = 新 ADR `Supersedes` ADR-048 D4/D5。
 - `broker.order_acks` 的**保留期 = 90 天（暂定假设）**：只删 `ack IS NOT NULL` 且 `updated_at` 早于 90 天的行，先走部分索引 `order_acks_updated_at_acked_idx`，单批 ≤ 5000（第三轮裁决 ⑨，`internal/ackstore/retention.go`）。
   - **口径已定（2026-11-10，主任采纳 B）**：保留期判据 = **不早于柜台可查窗口**；90 天是 P2 到手前的占位值，本轮不改 `ackstore.DefaultRetention`。
   - **复核触发条件**：柜台可查窗口一旦已知（X6c 的 P2 测试账号 / 柜台文档到手）⇒ 按 `min(柜台可查窗口, 现行值)` 重算 `ackstore.DefaultRetention`，同笔改本节与 ADR 0002。
