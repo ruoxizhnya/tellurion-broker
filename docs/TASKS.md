@@ -1,7 +1,7 @@
 ---
 status: active
-last-verified: 2026-11-13
-verified-by: 2026-11-30 `X6c` / `X6c-B` 重开条件复核（不成立：P1~P5 无一满足——仓内 XTP SDK 头文件/库文件 0 个、零 `import "C"`、无测试账号与柜台端点）；此前：2026-11-13 `BROKER-LIVE-LOOPBACK-GUARD` 按主任裁决结案（A 维持 Warn + 成文；实现落点订正到 core `pkg/brokerhttp/trader.go`，本仓无等价代码 ⇒ 活跃层改指针、原文与订正移入归档；ODR-074 D5）；2026-11-13 `BROKER-CI-GATES` 施工收口（CI 起 `postgres:16` + 迁移步 + 覆盖率门 73，实测 total 78.0%；见 `completed-2026-11-13`）；此前：2026-11-13 五角审查立单（只立单不施工）——档 3（实现）新立 `BROKER-LIVE-LOOPBACK-GUARD` ⏸（待主任裁决 fail-closed / 维持 Warn）；档 4（测试）新立 `BROKER-CI-GATES` ⬜；此前：2026-11-12 `X-CI-RACE-STATICCHECK` 补 CI 的 `-race` 与 `staticcheck` 门（staticcheck 本地 EXIT=0；`-race` 因本机无 cgo 未跑，交由 CI ubuntu 覆盖，已登记）；2026-11-12 `X-DEP-BUMP-CONSUMERS` 回补 `govulncheck` CI 门（BROKER-DEP-BUMP 首轮只跑本地验收、未进门；本次补 CI 步，降 pgx 复红/还原复绿）；2026-11-12 全面审查 W7 三单收口（`BROKER-DEP-BUMP`：pgx v5.11.0 + x/text v0.44.0 + `go` directive 1.26.11，`govulncheck` EXIT=0，破坏验证降版复红/还原复绿，ackstore PG 集成腿因本机无 `BROKER_TEST_DSN` 未跑并登记重开条件；`BROKER-AUTH-ADR`：新增 ADR-0004 固化鉴权姿态与 kit JWT 分叉例外 + runbook §2.1 轮换 + api-schema 指回，未改代码；`BROKER-RETRY-AFTER`：429 `rate_limited` 补 `Retry-After`（值来自 `rateLimitedRetryAfter` 常量）+ 2 条用例 + 破坏验证，全量 build/vet/test 绿）；2026-11-11 全面审查 W7 台账立单（A5 授权）——新立 3 条六字段单，证据坐标引 ODR-072 / ODR-069（`tellurion-docs:docs/archive/odr/`）；此前 QT-45 / X6c 终态裁决（2026-11-10：主任授权执行侧裁定 ⇒ `QT-45` 收口 ✅（Mock 全绿 + fail-closed 骨架 + 装配闸为终态）、`X6c` 转 ⏸ 挂起（外部依赖 P1~P5，重开条件与流程见 ADR-0003）；B 组债务结论与 C 组验收清单保留）；QT-45 收口复核（2026-11-10：⑤ 三条判据逐条点名用例全绿，③ ① 「两实现」因 XTP 仍是 fail-closed 骨架未完成 ⇒ 🔶 → ⛔，唯一硬前置 = X6c P1~P5；同轮 core R4 退役已确认完成）；SVC-BROKER-G3 前置复核（2026-11-10：QT-51 已合入 `a2e388a`、`main:pkg/backtest/execution/port.go` EXIT=0，叠加 G1 HTTP 面已落 ⇒ 两道前置全部解除，状态 ⛔ → ⬜；施工四步逐条列明，未做一步不勾；X6c 仍 ⛔）；G4 ✅（失败语义六类 / 就绪口径 / runbook / 内存演练 + 真 PG 停库→恢复演练与幂等映射核对，2026-11-07 晚补齐）+ G1 ✅（订单/查询/对账 HTTP 面 + 12 码映射 + 键集用例 + 真实二进制 smoke）+ G2 ✅（PG 集成腿真跑 9 条全 PASS）+ R10 施工；此前 G7（施工 ⑤）X6c ⛔ 判定、R2 裁决、R5 申报数量纯函数
+last-verified: 2026-12-01
+verified-by: 2026-12-01 真钱重开条件收窄（主任裁决，ODR-077 + 本仓 ADR-0005）：`X6c` / `X6c-B` 的重开裁决条件 = 系统全面验证通过（ODR-077 D2 五项）+ 主任明确启动；开工前提 = 原 P1~P5 逐项取证；状态维持 ⏸；此前：2026-11-30 `X6c` / `X6c-B` 重开条件复核（不成立：P1~P5 无一满足——仓内 XTP SDK 头文件/库文件 0 个、零 `import "C"`、无测试账号与柜台端点）；此前：2026-11-13 `BROKER-LIVE-LOOPBACK-GUARD` 按主任裁决结案（A 维持 Warn + 成文；实现落点订正到 core `pkg/brokerhttp/trader.go`，本仓无等价代码 ⇒ 活跃层改指针、原文与订正移入归档；ODR-074 D5）；2026-11-13 `BROKER-CI-GATES` 施工收口（CI 起 `postgres:16` + 迁移步 + 覆盖率门 73，实测 total 78.0%；见 `completed-2026-11-13`）；此前：2026-11-13 五角审查立单（只立单不施工）——档 3（实现）新立 `BROKER-LIVE-LOOPBACK-GUARD` ⏸（待主任裁决 fail-closed / 维持 Warn）；档 4（测试）新立 `BROKER-CI-GATES` ⬜；此前：2026-11-12 `X-CI-RACE-STATICCHECK` 补 CI 的 `-race` 与 `staticcheck` 门（staticcheck 本地 EXIT=0；`-race` 因本机无 cgo 未跑，交由 CI ubuntu 覆盖，已登记）；2026-11-12 `X-DEP-BUMP-CONSUMERS` 回补 `govulncheck` CI 门（BROKER-DEP-BUMP 首轮只跑本地验收、未进门；本次补 CI 步，降 pgx 复红/还原复绿）；2026-11-12 全面审查 W7 三单收口（`BROKER-DEP-BUMP`：pgx v5.11.0 + x/text v0.44.0 + `go` directive 1.26.11，`govulncheck` EXIT=0，破坏验证降版复红/还原复绿，ackstore PG 集成腿因本机无 `BROKER_TEST_DSN` 未跑并登记重开条件；`BROKER-AUTH-ADR`：新增 ADR-0004 固化鉴权姿态与 kit JWT 分叉例外 + runbook §2.1 轮换 + api-schema 指回，未改代码；`BROKER-RETRY-AFTER`：429 `rate_limited` 补 `Retry-After`（值来自 `rateLimitedRetryAfter` 常量）+ 2 条用例 + 破坏验证，全量 build/vet/test 绿）；2026-11-11 全面审查 W7 台账立单（A5 授权）——新立 3 条六字段单，证据坐标引 ODR-072 / ODR-069（`tellurion-docs:docs/archive/odr/`）；此前 QT-45 / X6c 终态裁决（2026-11-10：主任授权执行侧裁定 ⇒ `QT-45` 收口 ✅（Mock 全绿 + fail-closed 骨架 + 装配闸为终态）、`X6c` 转 ⏸ 挂起（外部依赖 P1~P5，重开条件与流程见 ADR-0003）；B 组债务结论与 C 组验收清单保留）；QT-45 收口复核（2026-11-10：⑤ 三条判据逐条点名用例全绿，③ ① 「两实现」因 XTP 仍是 fail-closed 骨架未完成 ⇒ 🔶 → ⛔，唯一硬前置 = X6c P1~P5；同轮 core R4 退役已确认完成）；SVC-BROKER-G3 前置复核（2026-11-10：QT-51 已合入 `a2e388a`、`main:pkg/backtest/execution/port.go` EXIT=0，叠加 G1 HTTP 面已落 ⇒ 两道前置全部解除，状态 ⛔ → ⬜；施工四步逐条列明，未做一步不勾；X6c 仍 ⛔）；G4 ✅（失败语义六类 / 就绪口径 / runbook / 内存演练 + 真 PG 停库→恢复演练与幂等映射核对，2026-11-07 晚补齐）+ G1 ✅（订单/查询/对账 HTTP 面 + 12 码映射 + 键集用例 + 真实二进制 smoke）+ G2 ✅（PG 集成腿真跑 9 条全 PASS）+ R10 施工；此前 G7（施工 ⑤）X6c ⛔ 判定、R2 裁决、R5 申报数量纯函数
 completed-2026-11-13: `BROKER-CI-GATES` ✅（提交见 `git log --grep BROKER-CI-GATES`；实测库侧 9 条 SKIP→PASS、覆盖率 78.0% → 门 73%），原文与施工记录在 `docs/archive/tasks-archive-2026-11.md`
 ---
 
@@ -21,12 +21,16 @@ completed-2026-11-13: `BROKER-CI-GATES` ✅（提交见 `git log --grep BROKER-C
 
 - **① 目标**：把 `XTPTrader` 从 fail-closed 骨架做成可上真钱的适配器。
 - **② 上下文**：`docs/adr/0003-真钱通道暂不实施与重开条件.md`（2026-11-10 裁决）定本阶段终态 = Mock 全链路全绿 + `XTPTrader` fail-closed 骨架（零 fake success）+ 装配闸；阻塞条件见 `docs/x6c-xtp-readiness.md` §4 的 P1~P5（SDK / C 工具链 / 柜台网络 / 测试账号 / 可盯盘时间窗）。
-- **③ 要求**：重开时按 ADR 写死的流程：① P1~P5 逐项取证；② 立 X6c 施工单（下单/撤单/查单/回报/心跳/重连/限流 + 柜台错误码映射 + 真实 `QuerySettlement`）；③ 立真钱形态 ADR；④ ADR-0003 标 `Superseded by 000N`。
+- **③ 要求**：重开时按 `ADR-0005` + `ADR-0003` 写死的流程：① 先过 `ODR-077` 的裁决条件（系统全面验证 + 主任明确启动）；② P1~P5 逐项取证（开工前提）；③ 立 X6c 施工单（下单/撤单/查单/回报/心跳/重连/限流 + 柜台错误码映射 + 真实 `QuerySettlement`）；④ 立真钱形态 ADR；⑤ ADR-0003 标 `Superseded by 000N`。
 - **④ 约束与非目标**：重开前禁止任何「已支持实盘」表述；B 组债务（保留期 90 天占位、R8 密钥形状、R9 暂不收紧）与 C 组接入验收清单**原样作为准入清单**，不得丢失。
-- **⑤ 验收**：ADR-0003 的重开流程四步全部完成。
+- **⑤ 验收**：`ADR-0005` 的裁决条件（系统全面验证 + 主任明确启动）与 P1~P5 取证完成，`ADR-0003` 的重开流程四步全部走完。
 - **⑥ 边界**：本仓通道实现；真钱形态的进程拓扑另立 ADR。
-- **重开条件**：`docs/x6c-xtp-readiness.md` §4 的 P1~P5 **同时满足**。
+- **重开条件（2026-12-01 收窄，`ODR-077` + 本仓 `ADR-0005`）**：**裁决条件**两条同时成立 ——
+  ① **系统全面验证通过**（ODR-077 D2 五项：v2 P0a 全闸无人干预 100 次 / P1a 四项 / P1d 冻结 V1 / 全闸形态验收 / 无开放 P0·P1 缺陷）；
+  ② **主任明确启动**（书面指令，口头不算）。
+  **开工物理前提**另按原 `ADR-0003`：`docs/x6c-xtp-readiness.md` §4 的 P1~P5 逐项取证（不因本裁决放宽，也不会因到手自动解冻）。Mock 全绿不构成任何一条。
 - **最近复核（2026-11-30）：不成立，P1~P5 无一满足**。可机械复查的证据：① **P1 SDK**：仓内 `*.h` / `*.so` / `*.dll` / `*.lib` / `*.a` 文件数为 **0**，注释里承诺的 `internal/cgo/xtp/` 目录不存在；② **P2 测试账号**：无任何账号/柜台连接信息落点；③ **P3 柜台网络**：无可达柜台端点；④ **P4 C 工具链**：仓内 Go 代码零 `import "C"`（`rg` 仅命中文档），无 CGO 构建需求；⑤ **P5 可盯盘时间窗**：无。P1 就断，其余四项无从谈起 ⇒ 维持 ⏸，`X6c-B` 同批继续挂起（属 X6c 准入项）。
+- **2026-12-01 追加**：重开条件已由 [`ODR-077`](https://github.com/ruoxizhnya/tellurion-docs/blob/main/docs/archive/odr/odr-077-real-money-gate-system-verification.md) 与 [`ADR-0005`](adr/0005-真钱通道重开条件-系统全面验证与主任启动.md) 收窄（系统全面验证通过 + 主任明确启动 + 原 P1~P5）；状态不变，仍不计入开放项。
 
 ### X6c-B · `/version` 的 `channel` 改为由实际装配的通道派生 [P1] ⏸
 
@@ -36,7 +40,7 @@ completed-2026-11-13: `BROKER-CI-GATES` ✅（提交见 `git log --grep BROKER-C
 - **④ 约束与非目标**：不改 `/version` 的其余字段与 core 的核对契约；不新增通道实现。
 - **⑤ 验收**：换装配实现后 `/version.channel` 随之变化；破坏验证 = 改回常量 ⇒ 用例红。
 - **⑥ 边界**：本仓 server 装配；core 侧消费归 `tellurion`（`CORE-BROKER-RUNTIME-RECHECK`）。
-- **重开条件**：`X6c` 重开时**必须同批完成**（属 X6c 的准入项，不可单独跳过）。
+- **重开条件**：随 `X6c`，即 `ODR-077` + `ADR-0005` 的裁决条件（系统全面验证通过 + 主任明确启动）成立，且 P1~P5 取证完成；`X6c` 重开时**必须同批完成**（属 X6c 的准入项，不可单独跳过）。
 
 ### BROKER-CI-GATES · CI 起 PG 并设覆盖率门（1 条 DB 用例不再 skip）[P2] ✅ 2026-11-13
 
@@ -46,6 +50,8 @@ completed-2026-11-13: `BROKER-CI-GATES` ✅（提交见 `git log --grep BROKER-C
 
 > 目标 §4 明写 `broker` **无 v2.0 目标增量**，继续维持 Mock 边界。v2 目标 §8 再次明确：完整订单生命周期、重连、回报去重与对账、灾备**不进入 P0~P2 前置**，也不得借 v2.0 提前复活；真钱重开仍按 ADR-0003 的 P1~P5 与 `X6c` 流程。
 > 因此本仓在本轮 v2 门禁里**没有可开工单**；`X6c` / `X6c-B` 的重开条件不变。
+>
+> **2026-12-01 订正**：上一句「重开条件不变」只对 2026-11-30 当日有效；真钱重开条件已按 `ODR-077` + `ADR-0005` 收窄为「系统全面验证通过 + 主任明确启动 + 原 P1~P5」。本仓仍无可开工单。
 
 ## 二、跨仓指针（不在本仓，勿双写）
 
