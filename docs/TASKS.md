@@ -2,6 +2,7 @@
 status: active
 last-verified: 2026-12-01
 verified-by: 2026-12-01 真钱重开条件收窄（主任裁决，ODR-077 + 本仓 ADR-0005）：`X6c` / `X6c-B` 的重开裁决条件 = 系统全面验证通过（ODR-077 D2 五项）+ 主任明确启动；开工前提 = 原 P1~P5 逐项取证；状态维持 ⏸；此前：2026-11-30 `X6c` / `X6c-B` 重开条件复核（不成立：P1~P5 无一满足——仓内 XTP SDK 头文件/库文件 0 个、零 `import "C"`、无测试账号与柜台端点）；此前：2026-11-13 `BROKER-LIVE-LOOPBACK-GUARD` 按主任裁决结案（A 维持 Warn + 成文；实现落点订正到 core `pkg/brokerhttp/trader.go`，本仓无等价代码 ⇒ 活跃层改指针、原文与订正移入归档；ODR-074 D5）；2026-11-13 `BROKER-CI-GATES` 施工收口（CI 起 `postgres:16` + 迁移步 + 覆盖率门 73，实测 total 78.0%；见 `completed-2026-11-13`）；此前：2026-11-13 五角审查立单（只立单不施工）——档 3（实现）新立 `BROKER-LIVE-LOOPBACK-GUARD` ⏸（待主任裁决 fail-closed / 维持 Warn）；档 4（测试）新立 `BROKER-CI-GATES` ⬜；此前：2026-11-12 `X-CI-RACE-STATICCHECK` 补 CI 的 `-race` 与 `staticcheck` 门（staticcheck 本地 EXIT=0；`-race` 因本机无 cgo 未跑，交由 CI ubuntu 覆盖，已登记）；2026-11-12 `X-DEP-BUMP-CONSUMERS` 回补 `govulncheck` CI 门（BROKER-DEP-BUMP 首轮只跑本地验收、未进门；本次补 CI 步，降 pgx 复红/还原复绿）；2026-11-12 全面审查 W7 三单收口（`BROKER-DEP-BUMP`：pgx v5.11.0 + x/text v0.44.0 + `go` directive 1.26.11，`govulncheck` EXIT=0，破坏验证降版复红/还原复绿，ackstore PG 集成腿因本机无 `BROKER_TEST_DSN` 未跑并登记重开条件；`BROKER-AUTH-ADR`：新增 ADR-0004 固化鉴权姿态与 kit JWT 分叉例外 + runbook §2.1 轮换 + api-schema 指回，未改代码；`BROKER-RETRY-AFTER`：429 `rate_limited` 补 `Retry-After`（值来自 `rateLimitedRetryAfter` 常量）+ 2 条用例 + 破坏验证，全量 build/vet/test 绿）；2026-11-11 全面审查 W7 台账立单（A5 授权）——新立 3 条六字段单，证据坐标引 ODR-072 / ODR-069（`tellurion-docs:docs/archive/odr/`）；此前 QT-45 / X6c 终态裁决（2026-11-10：主任授权执行侧裁定 ⇒ `QT-45` 收口 ✅（Mock 全绿 + fail-closed 骨架 + 装配闸为终态）、`X6c` 转 ⏸ 挂起（外部依赖 P1~P5，重开条件与流程见 ADR-0003）；B 组债务结论与 C 组验收清单保留）；QT-45 收口复核（2026-11-10：⑤ 三条判据逐条点名用例全绿，③ ① 「两实现」因 XTP 仍是 fail-closed 骨架未完成 ⇒ 🔶 → ⛔，唯一硬前置 = X6c P1~P5；同轮 core R4 退役已确认完成）；SVC-BROKER-G3 前置复核（2026-11-10：QT-51 已合入 `a2e388a`、`main:pkg/backtest/execution/port.go` EXIT=0，叠加 G1 HTTP 面已落 ⇒ 两道前置全部解除，状态 ⛔ → ⬜；施工四步逐条列明，未做一步不勾；X6c 仍 ⛔）；G4 ✅（失败语义六类 / 就绪口径 / runbook / 内存演练 + 真 PG 停库→恢复演练与幂等映射核对，2026-11-07 晚补齐）+ G1 ✅（订单/查询/对账 HTTP 面 + 12 码映射 + 键集用例 + 真实二进制 smoke）+ G2 ✅（PG 集成腿真跑 9 条全 PASS）+ R10 施工；此前 G7（施工 ⑤）X6c ⛔ 判定、R2 裁决、R5 申报数量纯函数
+completed-2026-12-01: v2.0 W3 `I-V17.P4`（broker 腿）✅ —— `internal/reconcile` 补「差异未分类」机械判据 + 「差异未处置禁止发布 TCA」发布闸（`GateForTCA`）；提交见 `git log --grep "I-V17-P4"`，证据 `reports/v2/COVERAGE.d/E-V17-3-broker-reconcile.md`；同批立跨仓阻塞 `BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH` ⛔
 completed-2026-11-13: `BROKER-CI-GATES` ✅（提交见 `git log --grep BROKER-CI-GATES`；实测库侧 9 条 SKIP→PASS、覆盖率 78.0% → 门 73%），原文与施工记录在 `docs/archive/tasks-archive-2026-11.md`
 ---
 
@@ -16,6 +17,16 @@ completed-2026-11-13: `BROKER-CI-GATES` ✅（提交见 `git log --grep BROKER-C
 > 本节 = 本轮（2026-11-11）台账重整后剩下的挂起项（`X6c` 及其派生项）+ 全面审查 W7 新立 3 单（`BROKER-DEP-BUMP` / `BROKER-AUTH-ADR` / `BROKER-RETRY-AFTER`）。此前已收口单的正文与施工记录全部在归档文件里。
 >
 > **2026-11-12 进展**：全面审查 W7 三单**全部收口** ✅ —— `BROKER-DEP-BUMP`（pgx v5.11.0 + x/text v0.44.0 + `go` directive 1.26.11，`govulncheck` EXIT=0；ackstore PG 集成腿当日补跑 **12/12 PASS、0 SKIP**，临时库验毕即删；工具链升级已由主任确认保留并登记在 `AGENTS.md` §2 与 `runbook.md` §11）、`BROKER-AUTH-ADR`（新增 ADR-0004 + runbook §2.1 轮换 + api-schema 指回，未改代码行为）、`BROKER-RETRY-AFTER`（429 `rate_limited` 补 `Retry-After` + 两条用例 + 破坏验证）。原文与落账见 [`archive/tasks-archive-2026-11.md`](archive/tasks-archive-2026-11.md#BROKER-DEP-BUMP)。本节回到「只剩 `X6c` 派生项」。
+
+### BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH · 执行账本 `arrival_price` 回传 [P1] ⛔（跨仓阻塞）
+
+- **① 目标**：`/api/broker` 的下单/成交面回传 `arrival_price`（决策时点捕获价），供 core `pkg/ledger` 入账。
+- **② 上下文**：`tellurion-docs:docs/adr/adr-048-metric-authority-and-tca-writeback-boundary.md` D5（Accepted，2026-12-01）——「形状由 core 账本定义，**broker 只回传**」；本仓 pin 的 `tellurion-contracts v0.11.0` 的 `broker/orders.go`（`OrderRequest` / `OrderAck` / `OrderState`）**无该字段**，本仓 grep `arrival` 0 命中；设计 `I-V17.P1` 同口径。
+- **③ 要求**：contracts 增字段（在 `OrderRequest` 由调用方传入，或 `OrderAck`/`OrderState` 回带；形状由 core 账本定义），本仓升 pin 后在 `internal/gateway` 与 `internal/httpapi` 透传；缺值时按 D5 记「未覆盖」原因，**不得填 0**、不得用收盘价冒充。
+- **④ 约束与非目标**：不改本仓契约形状（wire owner = contracts）；不接真钱通道（ADR-0003 + 0005 冻结）；不在本仓落执行账本（ADR-048 D4）。
+- **⑤ 验收**：contracts 发版 + 本仓升 pin 后编译绿；新增用例证明「有值透传 / 缺值记未覆盖且不被填 0」；破坏验证 = 把缺值分支填 0 ⇒ 用例红。
+- **⑥ 边界**：contracts 加字段 + 本仓透传；core 账本消费归 `tellurion`（`pkg/ledger`）。
+- **重开条件**：contracts 出现 `arrival_price` 字段并发布（含兼容矩阵与 pin 链回写）；本仓升 pin 后另立施工单。
 
 ### X6c · 真钱通道（XTP 全量适配器）[P1] ⏸（外部依赖）
 
@@ -52,6 +63,8 @@ completed-2026-11-13: `BROKER-CI-GATES` ✅（提交见 `git log --grep BROKER-C
 > 因此本仓在本轮 v2 门禁里**没有可开工单**；`X6c` / `X6c-B` 的重开条件不变。
 >
 > **2026-12-01 订正**：上一句「重开条件不变」只对 2026-11-30 当日有效；真钱重开条件已按 `ODR-077` + `ADR-0005` 收窄为「系统全面验证通过 + 主任明确启动 + 原 P1~P5」。本仓仍无可开工单。
+>
+> **2026-12-01 v2.0 W3 派单订正（推翻本小节 2026-11-30 的「无 v2 增量」口径）**：`tellurion-docs:docs/design/v2-0-implementation-design.md` §1 表与 §3 矩阵对本仓只分配两项 —— `I-V17.P4`（对账，复用 `internal/reconcile`，E-V17-3）与 `I-V17.P1` 的「broker 只回传 `arrival_price`」；§2.2 W3 串行表无其他 broker 条目。前者已收口（见 frontmatter `completed-2026-12-01`），后者因 contracts 缺字段立 `BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH` ⛔。**执行账本持久化不在本仓**：ADR-048 D4/D5 已裁定唯一权威归 core `pkg/ledger`，本仓不建表、不立 ADR（见 `db-schema.md` §1/§4/§5）。
 
 ## 二、跨仓指针（不在本仓，勿双写）
 
