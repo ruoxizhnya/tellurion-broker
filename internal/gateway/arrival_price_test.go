@@ -32,7 +32,7 @@ func TestPlaceOrderEchoesCapturedArrivalPrice(t *testing.T) {
 		t.Fatalf("QueryOrder: %v", err)
 	}
 	// 前置：这一单真的成交了（成交价 10 且 ≠ 到达价），否则下一条判据没有意义。
-	if state.Status != OrderFilled || state.AvgFillPrice != 10 {
+	if state.Status != OrderFilled || state.AvgFillPrice == nil || *state.AvgFillPrice != 10 {
 		t.Fatalf("前置不成立，状态 = %+v", state)
 	}
 	if state.ArrivalPrice == nil || *state.ArrivalPrice != 10.25 {
@@ -91,7 +91,7 @@ func TestPlaceOrderKeepsArrivalPriceAbsentWhenNotCaptured(t *testing.T) {
 		t.Fatalf("QueryOrder: %v", err)
 	}
 	// 前置：这一单有成交价可用——若实现拿它冒充到达价，本用例必红。
-	if state.Status != OrderFilled || state.AvgFillPrice <= 0 {
+	if state.Status != OrderFilled || state.AvgFillPrice == nil || *state.AvgFillPrice <= 0 {
 		t.Fatalf("前置不成立，状态 = %+v", state)
 	}
 	if state.ArrivalPrice != nil {

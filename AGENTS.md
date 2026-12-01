@@ -8,7 +8,7 @@
 
 **状态**：已启动（2026-10-24 施工 ④ ＋ 2026-10-25 施工 ⑤ = G7）——X6a 四 port + 内存 `Mock` 已落 `internal/gateway`；X6b 对账纯函数（快照口径 + 差异注入验收）已落 `internal/reconcile`；X6c 装配闸 + fail-closed 骨架 + **持久幂等映射 `broker.order_acks`**（`internal/ackstore`，ADR 0002）已落；R5 申报数量纯函数（`internal/gateway/lot`）已落并让 Mock 共用；**X6c 全量适配器 ⏸ 挂起**（2026-11-10 主任授权、执行侧裁定：**暂不投入真钱通道实施**，本阶段终态 = Mock 全绿 + fail-closed 骨架；不是永久不做，重开条件 = P1~P5 同时满足后另立施工单 + 真钱形态 ADR，见 `docs/adr/0003-真钱通道暂不实施与重开条件.md` 与 `docs/x6c-xtp-readiness.md` §12）；R10（映射读失败报成 `channel_down`）已落（2026-11-07），R9 已裁暂不收紧 + R8 密钥形状已定 + `order_acks` 保留期口径已定（2026-11-10，B 组债，见 `docs/x6c-xtp-readiness.md` §11）；`broker.order_acks` 的 G2（部分索引 + **90 天暂定**保留期，只删 `ack IS NOT NULL`，单批 ≤ 5000，进程内 24h 清理）代码已落、PG 集成腿已真跑（9 条全 PASS，2026-11-07）；G1 订单/查询/对账 HTTP 面已落（`/api/broker`，写侧 `BROKER_SERVICE_TOKEN`，未设即关闭写面），**core 侧消费已切到本仓 HTTP 面**（2026-11-10，`SVC-CORE-BROKER-RETIRE`：core 默认通道 = broker HTTP，`BROKER_URL` 缺失即装配失败，旧进程内 MockTrader 已删除）；G4 失败语义六类 + 就绪口径（`/healthz` 唯一探针，就绪 = 装配闸通过）+ `docs/runbook.md` + 内存演练 + **真 PG 停库→恢复演练**已落（2026-11-07 ✅）；**X6d 已由 ADR-036（2026-10-26）取代**——本仓定位为**服务**，G0 已落 `cmd/brokergateway`（`/healthz`、`/version`）+ `Dockerfile` + `deploy/compose.yaml`（`:8091`）；订单 HTTP 面已在 `SVC-BROKER-G1` 落地；真实 XTP 仍 ⛔（X6c）；**QT-45 已收口 ✅（2026-11-10）：终态 = Mock 全链路全绿 + `XTPTrader` fail-closed 骨架 + 装配闸 + DTO 契约测试；「XTP 全量适配器」转 X6c 挂起项（不计入开放项），逐条证据见 `docs/TASKS.md` QT-45 终态落账与 `docs/adr/0003-真钱通道暂不实施与重开条件.md`**
 
-**今天的实现**（本仓，2026-10-24）：`internal/gateway` 的 `BrokerGateway` / `SettlementQuerier` / `KillSwitch` / `HealthChecker` 四个 port、DTO、12 个契约哨兵、`Mock`（`ClientOrderID` 幂等 + 写前日志 + `unknown_state`）、`MemoryAckStore`、`XTPTrader`（fail-closed 骨架：构造期缺 `AckStore` / `SettlementQuerier` / `HealthChecker` 任一、或 `Acks.Durable()==false` 即拒绝，已装配后所有方法恒 `channel_down`，零 fake success）；`internal/reconcile` 的快照口径对账纯函数；`internal/ackstore` 的持久幂等映射 `broker.order_acks`（原子 `Reserve` + 回执写回）；`internal/gateway/lot` 的申报数量纯函数（R5，Mock 共用）。**未接真实柜台、无 XTP SDK 链路**（core 已接本仓 HTTP 面；PG 只用于幂等映射）；细节见 `docs/ARCHITECTURE.md` §9.8。
+**今天的实现**（本仓，2026-10-24）：`internal/gateway` 的 `BrokerGateway` / `SettlementQuerier` / `KillSwitch` / `HealthChecker` 四个 port、DTO、14 个契约哨兵、`Mock`（`ClientOrderID` 幂等 + 写前日志 + `unknown_state`）、`MemoryAckStore`、`XTPTrader`（fail-closed 骨架：构造期缺 `AckStore` / `SettlementQuerier` / `HealthChecker` 任一、或 `Acks.Durable()==false` 即拒绝，已装配后所有方法恒 `channel_down`，零 fake success）；`internal/reconcile` 的快照口径对账纯函数；`internal/ackstore` 的持久幂等映射 `broker.order_acks`（原子 `Reserve` + 回执写回）；`internal/gateway/lot` 的申报数量纯函数（R5，Mock 共用）。**未接真实柜台、无 XTP SDK 链路**（core 已接本仓 HTTP 面；PG 只用于幂等映射）；细节见 `docs/ARCHITECTURE.md` §9.8。
 
 **迁出前的老实现**（core，**已于 2026-11-10 退役删除**，`SVC-CORE-BROKER-RETIRE`）：`core:pkg/live`（`MockTrader` / order store / paper trading）+ `core:pkg/live/broker/xtp`（XTP 骨架）；运行时 core 保留 `pkg/trading` 的运行域（订单/持仓/结算类型、paper 会话、对账算法），通道侧 `pkg/brokerhttp` 只做 HTTP 客户端。本仓只搬**通道适配**，运行域留 core。
 
@@ -54,13 +54,13 @@ go test ./...
 
 | 依赖 | 版本 | 说明 |
 |---|---|---|
-| `github.com/ruoxizhnya/tellurion-contracts` | `v0.12.0`（2026-12-01 升，`BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH`；此前 `v0.11.0`） | `broker` 包 = 订单 / 成交 / 持仓 / 账户 / 紧急清仓 wire 形状的唯一 owner；本仓 `internal/gateway/model.go` 只留类型别名（CT-05 收编）。`v0.12.0` 只加 `OrderRequest` / `OrderState` 的可选 `ArrivalPrice`，本仓只透传不落账 |
+| `github.com/ruoxizhnya/tellurion-contracts` | `v0.17.0`（2026-12-01 升，`BROKER-V17-LIMIT-PRICE-AVGFILL-TRISTATE`；此前 `v0.12.0`） | `broker` 包 = 订单 / 成交 / 持仓 / 账户 / 紧急清仓 wire 形状的唯一 owner；本仓 `internal/gateway/model.go` 只留类型别名（CT-05 收编）。`v0.17.0` = AD-1/AD-2：`OrderRequest.LimitPrice` 与 `OrderState.AvgFillPrice` 改 `*float64`，新增 `OrderRequest.Validate` / `OrderState.Validate`（本仓只消费，不重写判据） |
 | `github.com/ruoxizhnya/tellurion-kit` | 未引入（远端最新 `v0.5.0`，2026-11-12 核实） | 日志 / HTTP |
 | `github.com/jackc/pgx/v5` | `v5.11.0`（2026-11-12 升，`BROKER-DEP-BUMP`） | `internal/ackstore` 的 PG 连接池与查询（幂等映射 `broker.order_acks`，ADR 0002）；旧 `v5.7.3` 命中 GO-2026-5004（修复于 `v5.9.2`） |
 | `golang.org/x/text`（indirect） | `v0.44.0`（2026-11-12 随 `go mod tidy` 升） | pgx 的传递依赖；旧 `v0.21.0` 命中 GO-2026-5970 / GO-2026-6629（`x/text/secure/precis` panic，修复于 `v0.41.0`） |
 | Go 工具链（`go` directive） | `1.26.11`（2026-11-12 升） | 旧 `1.25` 使 stdlib 命中 9 条告警（`net/http` / `net/textproto` / `crypto/tls` / `crypto/x509`，最高要求修复版 `1.26.11`）；`govulncheck ./...` EXIT=0 的前提 |
 
-> `go.mod` 的直接依赖 = `pgx v5.11.0` + `tellurion-contracts v0.12.0`（2026-12-01 升 pin）；`internal/gateway` / `internal/reconcile` 的其余依赖仍是 stdlib。DTO 字段定义住在 `tellurion-contracts/broker`，本仓只做类型别名与自由函数 `Fingerprint`。
+> `go.mod` 的直接依赖 = `pgx v5.11.0` + `tellurion-contracts v0.17.0`（2026-12-01 升 pin）；`internal/gateway` / `internal/reconcile` 的其余依赖仍是 stdlib。DTO 字段定义住在 `tellurion-contracts/broker`，本仓只做类型别名与自由函数 `Fingerprint`。
 
 > 跨仓依赖**只认版本号**（伪版本或 tag），不认源码路径。契约变更走 `tellurion-contracts` 的发布，不走"顺手改一下"。
 

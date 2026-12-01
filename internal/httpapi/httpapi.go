@@ -249,8 +249,11 @@ func writeOrderError(w http.ResponseWriter, status int, code string, err error, 
 	writeJSON(w, status, errorBody{Code: code, Message: err.Error(), Ack: ack})
 }
 
-// wireStatus 是「12 个契约哨兵 → (HTTP status, wire code)」的唯一映射。
+// wireStatus 是「14 个契约哨兵 → (HTTP status, wire code)」的唯一映射。
 // 未识别的错误按内部错误处理（不猜成 4xx，避免把实现缺陷报成请求问题）。
+//
+// `limit_price_required` / `limit_price_not_allowed`（contracts v0.17.0 AD-1）是两个
+// **不同**的 400：前者要补价、后者要去价，压成一个 `invalid_order` 调用方就无法判断。
 func wireStatus(err error) (int, string) {
 	switch {
 	case errors.Is(err, gateway.ErrOrderRejected):
@@ -267,6 +270,10 @@ func wireStatus(err error) (int, string) {
 		return http.StatusConflict, "order_not_cancelable"
 	case errors.Is(err, gateway.ErrInvalidOrder):
 		return http.StatusBadRequest, "invalid_order"
+	case errors.Is(err, gateway.ErrLimitPriceRequired):
+		return http.StatusBadRequest, "limit_price_required"
+	case errors.Is(err, gateway.ErrLimitPriceNotAllowed):
+		return http.StatusBadRequest, "limit_price_not_allowed"
 	case errors.Is(err, gateway.ErrRateLimited):
 		return http.StatusTooManyRequests, "rate_limited"
 	case errors.Is(err, gateway.ErrNotSupported):

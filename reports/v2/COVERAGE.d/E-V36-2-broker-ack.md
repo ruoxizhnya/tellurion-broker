@@ -85,7 +85,7 @@ total: (statements) 75.1%      ← 门阈值 73%（AGENTS.md §2）
 | ACK 缺失被当成成交 | `TestAckGate_NoAckIsNotAFill`：`PlaceOrder` 必须 `errors.Is(err, ErrUnknownState)` 且 **`ack == nil`**；`QueryFills` 为空、`QueryPositions` 为空、`QueryAccount` 现金/总资产不动的三项独立断言 |
 | 未确认被当成「已受理」 | 同上：`ack == nil`（回 `OrderAck{Status: accepted}` 即红）；映射里 `Ack.Status == ""`（占位不许被洗成结论） |
 | 重放把未确认推进成成交 | `TestAckGate_ReplayDoesNotPromoteUnackedOrder`：同 ID 同载荷重放 3 次仍 `unknown_state` + `nil` ack，占位不写 ack、零成交零持仓 |
-| 重复查单把未确认推进成成交 | `TestAckGate_RepeatedQueryAfterReconnectStaysUnknown`：断连→重连后连续 `QueryOrder` 仍 `OrderUnknown`，且 `FilledQuantity` / `AvgFillPrice` 为 0；查单前后占位不变 |
+| 重复查单把未确认推进成成交 | `TestAckGate_RepeatedQueryAfterReconnectStaysUnknown`：断连→重连后连续 `QueryOrder` 仍 `OrderUnknown`，且 `FilledQuantity` 为 0、`AvgFillPrice` 为 **nil**（2026-12-01 起均价是 `*float64`，未成交没有均价——nil 不是 0）；查单前后占位不变 |
 | 「已知失败」与「不知道」被压成一个 | `TestAckGate_KnownFailureIsNotUnknown`：拒单 ⇒ `ErrOrderRejected` + 非 nil 回执；无回执 ⇒ `ErrUnknownState` + `nil` ack，且互不 `errors.Is` 匹配 |
 | 未确认被报成已完成（清仓） | `TestAckGate_UnackedFlattenIsNotSold`：`Sold` 空 + `SoldTotal=0` + 进 `Skipped`，持仓原样 |
 

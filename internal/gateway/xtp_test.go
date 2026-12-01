@@ -79,7 +79,7 @@ func TestXTPTrader_AllCallsFailClosedWithChannelDown(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	if _, err := x.PlaceOrder(ctx, OrderRequest{ClientOrderID: "c1", AccountID: "A1", Symbol: "600000.SH", Side: SideBuy, OrderType: OrderLimit, Quantity: 100, LimitPrice: 10}); !errors.Is(err, ErrChannelDown) {
+	if _, err := x.PlaceOrder(ctx, OrderRequest{ClientOrderID: "c1", AccountID: "A1", Symbol: "600000.SH", Side: SideBuy, OrderType: OrderLimit, Quantity: 100, LimitPrice: pricePtr(10)}); !errors.Is(err, ErrChannelDown) {
 		t.Fatalf("PlaceOrder err = %v, want ErrChannelDown", err)
 	}
 	if _, err := x.CancelOrder(ctx, CancelRequest{ClientOrderID: "c1"}); !errors.Is(err, ErrChannelDown) {

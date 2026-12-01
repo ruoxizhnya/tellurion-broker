@@ -98,7 +98,7 @@ gate rejected: broker: xtp assembly rejected: settlement querier is required (�
 gate rejected: broker: xtp assembly rejected: health checker is required (无熔断输入不接真钱)
 ```
 
-- 装配闸拒绝是**构造期**错误（`ErrAssemblyIncomplete`），不是 12 个 wire code；不要把它当成某笔订单的返回码。
+- 装配闸拒绝是**构造期**错误（`ErrAssemblyIncomplete`），不是 14 个 wire code；不要把它当成某笔订单的返回码。
 - 将来接入 XTP 时，启动期构造失败必须让进程退出，并在日志里保留 `xtp assembly rejected` 原文；**禁止**捕获后继续监听。
 - 启动期 PG 失败（§2 的 DSN 示例）是另一类拒绝：`brokergateway: idempotency store: ...`；同样必须退出，不得回退内存 store。
 

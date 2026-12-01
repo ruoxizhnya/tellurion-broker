@@ -33,7 +33,7 @@ func TestArrivalPriceRoundTripsOverHTTP(t *testing.T) {
 		t.Fatalf("捕获价未回合：%v (%s)", state.ArrivalPrice, body)
 	}
 	// 前置：这一单有成交价（10）且与到达价不同——回带值不是成交价顶替来的。
-	if state.AvgFillPrice != 10 {
+	if state.AvgFillPrice == nil || *state.AvgFillPrice != 10 {
 		t.Fatalf("前置不成立，成交价 = %v (%s)", state.AvgFillPrice, body)
 	}
 	if !strings.Contains(string(body), `"arrival_price":10.25`) {

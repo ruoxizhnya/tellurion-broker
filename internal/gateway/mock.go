@@ -263,8 +263,10 @@ func (m *Mock) execute(req OrderRequest) (OrderAck, error) {
 	m.seq++
 	brokerOrderID := fmt.Sprintf("MOCK-%06d", m.seq)
 	price := m.priceLocked(req.Symbol)
-	if req.OrderType == OrderLimit && req.LimitPrice > 0 {
-		price = req.LimitPrice
+	if req.OrderType == OrderLimit {
+		// validate 已由契约 `OrderRequest.Validate` 保证限价单必带有限正价（AD-1），
+		// 这里直接取值：缺价在发送前就已 400，走不到撮合。
+		price = *req.LimitPrice
 	}
 
 	state := &OrderState{
@@ -337,7 +339,9 @@ func (m *Mock) fillLocked(req OrderRequest, state *OrderState, price float64, at
 
 	state.Status = OrderFilled
 	state.FilledQuantity = req.Quantity
-	state.AvgFillPrice = price
+	// 成交才有均价（契约 AD-2）：这里写指针，未成交的状态保持 nil，
+	// 不能写 0 —— 0 与「未成交」在 wire 上就同形了。
+	state.AvgFillPrice = ptrPrice(price)
 	state.RemainingQuantity = 0
 	state.LastUpdate = at
 
@@ -646,13 +650,25 @@ func (m *Mock) EmergencyFlatten(ctx context.Context, reason string) (*EmergencyF
 			})
 			continue
 		}
+		if state.AvgFillPrice == nil {
+			// 契约 AD-2：`filled` 必须带 >0 的均价。走到这里说明不变量被破
+			// （状态机以外的写入 / 旧记录）。不能拿 0 顶替——那正是「未成交」的形状，
+			// 会把一笔没有成交依据的持仓写成 `sold`；只能记为未确认。
+			result.Skipped = append(result.Skipped, SkippedPosition{
+				AccountID: p.AccountID,
+				Symbol:    p.Symbol,
+				Quantity:  p.Quantity,
+				Reason:    "not confirmed: filled order has no avg_fill_price",
+			})
+			continue
+		}
 		result.Sold = append(result.Sold, FlattenedPosition{
 			AccountID:     p.AccountID,
 			Symbol:        p.Symbol,
 			Quantity:      p.Quantity,
 			ClientOrderID: clientOrderID,
 			BrokerOrderID: state.BrokerOrderID,
-			AvgFillPrice:  state.AvgFillPrice,
+			AvgFillPrice:  *state.AvgFillPrice,
 			FilledAt:      state.LastUpdate,
 		})
 		result.SoldTotal += p.Quantity
@@ -684,32 +700,51 @@ func (m *Mock) validate(req OrderRequest) error {
 	if req.Symbol == "" {
 		return fmt.Errorf("%w: symbol is required", ErrInvalidOrder)
 	}
-	if !req.Side.Valid() {
-		return fmt.Errorf("%w: side %q", ErrInvalidOrder, req.Side)
-	}
-	if !req.OrderType.Valid() {
-		return fmt.Errorf("%w: order_type %q", ErrInvalidOrder, req.OrderType)
-	}
 	if sized := lot.ValidateQuantity(req.Quantity, m.lotSize); !sized.OK() {
 		return fmt.Errorf("%w: %s", ErrInvalidOrder, sized.Detail)
 	}
-	if req.OrderType == OrderLimit && req.LimitPrice <= 0 {
-		return fmt.Errorf("%w: limit_price is required for limit orders", ErrInvalidOrder)
-	}
-	if !validArrivalPrice(req.ArrivalPrice) {
-		return fmt.Errorf("%w: arrival_price must be a finite positive captured price (absent = not captured; 0 is not a price)", ErrInvalidOrder)
+	// 限价 / 市价与 `limit_price` 的交叉校验**只有一份**，在契约
+	// `OrderRequest.Validate`（AD-1，contracts v0.17.0）。本仓只做两件事：
+	// 先让契约拒，再把拒绝**归因**到可区分的 wire 码（补价 / 去价是相反的修法）。
+	if err := req.Validate(); err != nil {
+		return classifyContractReject(req, err)
 	}
 	return nil
 }
 
-// validArrivalPrice 判到达价是否可接受（ADR-048 D5 / contracts §3.2.1）：
-// 缺省（nil）= 未覆盖，合法；有值必须是有限正数。显式 0 / 负值 / NaN / ±Inf
-// 都是脏数据而不是「到达价为零」——NaN 天然不满足 `> 0`。
-func validArrivalPrice(p *float64) bool {
-	if p == nil {
-		return true
+// classifyContractReject 把契约 `Validate` 的拒绝归因成可区分的哨兵。
+//
+// 只在契约**已经拒绝**之后调用：判据仍然只有契约一处，这里绝不绕过 gate 放行，
+// 也绝不放宽契约；它只回答「拒的是哪条不变量」，让 400 能区分
+// 「市价单带价」（`ErrLimitPriceNotAllowed`）与「限价单缺价」（`ErrLimitPriceRequired`）。
+//
+// 归因方式是「只改委托价再校一次」：副本过了，说明**唯一**的错就是委托价。
+// 多个字段同时违规时仍归 `invalid_order`（不猜）——这样 code 与 message 永远讲同一件事，
+// 调用方按 code 改了价却还收到 400 的情况不会发生。
+func classifyContractReject(req OrderRequest, cause error) error {
+	switch req.OrderType {
+	case OrderLimit:
+		if req.LimitPrice == nil || !usableLimitPrice(*req.LimitPrice) {
+			probe := req
+			probe.LimitPrice = ptrPrice(1) // 任意有限正数：只为让「委托价」这一项合规
+			if probe.Validate() == nil {
+				return fmt.Errorf("%w: %v", ErrLimitPriceRequired, cause)
+			}
+		}
+	case OrderMarket:
+		if req.LimitPrice != nil {
+			probe := req
+			probe.LimitPrice = nil
+			if probe.Validate() == nil {
+				return fmt.Errorf("%w: %v", ErrLimitPriceNotAllowed, cause)
+			}
+		}
 	}
-	v := *p
+	return fmt.Errorf("%w: %v", ErrInvalidOrder, cause)
+}
+
+// usableLimitPrice 判限价单的委托价是否可用：有限且 > 0（NaN 天然不满足 `> 0`）。
+func usableLimitPrice(v float64) bool {
 	return v > 0 && !math.IsInf(v, 0)
 }
 
@@ -721,6 +756,12 @@ func capturedPrice(p *float64) *float64 {
 		return nil
 	}
 	v := *p
+	return &v
+}
+
+// ptrPrice 把已确认的成交价写成指针（契约 AD-2）：成交才有均价，nil 是「未成交」，
+// 0 不是均价。只在真有成交时调用。
+func ptrPrice(v float64) *float64 {
 	return &v
 }
 

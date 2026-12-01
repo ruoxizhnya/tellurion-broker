@@ -98,12 +98,26 @@ type EmergencyFlattenResult = broker.EmergencyFlattenResult
 // 判据（`broker.order_acks.request_fingerprint`），往字段表里加东西会让升级前
 // 占位的订单在重试时被判成「同 ID 不同载荷」，把 `unknown_state`（必须查单）
 // 误报成 `duplicate_order`（会被理解成「换个 ID 重发」）——柜台就是两笔。
+//
+// `LimitPrice` 在 contracts `v0.17.0`（AD-1）变成 `*float64`，但**指纹字节不变**：
+// 缺价归一成 `0`，与升级前的值类型字节逐字相同。这条不是顺手为之——指纹是持久化
+// 判据，直接序列化指针会让所有升级前的市价单在重试时从 `null` 变 `0` 而被判成
+// 「不同载荷」，把「必须查单」的 `unknown_state` 降级成「换 ID 重发」。
 func Fingerprint(r OrderRequest) string {
-	b, err := json.Marshal([]any{r.ClientOrderID, r.AccountID, r.Symbol, r.Side, r.OrderType, r.Quantity, r.LimitPrice})
+	b, err := json.Marshal([]any{r.ClientOrderID, r.AccountID, r.Symbol, r.Side, r.OrderType, r.Quantity, fingerprintLimitPrice(r.LimitPrice)})
 	if err != nil {
 		// 这里不可能失败（全是基本类型），失败即编程错误，由调用链上游兜底。
 		return ""
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// fingerprintLimitPrice 把限价归一成指纹里的数字形态：nil（市价单，AD-1 要求必须缺）
+// 记 0，与升级前值类型 `float64` 的字节一致。
+func fingerprintLimitPrice(p *float64) float64 {
+	if p == nil {
+		return 0
+	}
+	return *p
 }

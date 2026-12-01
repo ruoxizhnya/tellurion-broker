@@ -165,7 +165,59 @@ func TestLimitOrderCanBeCancelledOverHTTP(t *testing.T) {
 	}
 	assertKeys(t, body,
 		"client_order_id", "broker_order_id", "status", "filled_quantity",
-		"avg_fill_price", "remaining_quantity", "last_update")
+		"remaining_quantity", "last_update")
+	// 这里**没有** `avg_fill_price`：这一单从未成交（限价单停在 accepted 后被撤），
+	// contracts v0.17.0 AD-2 要求均价 nil ⇒ 键不出现。迁移前恒发 0 的形状已废止。
+}
+
+// 限价单缺价与市价单带价是两种相反的调用方错误（补价 vs 去价），
+// 两者都是 400，但 code 必须能区分——压成同一个 invalid_order 会让调用方猜。
+// 同一条判据只在契约 `OrderRequest.Validate`（AD-1）里，本仓只做归因。
+func TestLimitPriceViolationsAreDistinguishableOverHTTP(t *testing.T) {
+	srv, mock := newTestServer(t)
+	cases := []struct {
+		name string
+		body string
+		code string
+	}{
+		{
+			"限价单缺价",
+			`{"client_order_id":"c-miss","account_id":"ACC-1","symbol":"600000","side":"buy","order_type":"limit","quantity":100}`,
+			"limit_price_required",
+		},
+		{
+			"限价单显式 0（写了键，但不是可用委托价）",
+			`{"client_order_id":"c-zero","account_id":"ACC-1","symbol":"600000","side":"buy","order_type":"limit","quantity":100,"limit_price":0}`,
+			"limit_price_required",
+		},
+		{
+			"市价单带价",
+			`{"client_order_id":"c-extra","account_id":"ACC-1","symbol":"600000","side":"buy","order_type":"market","quantity":100,"limit_price":10}`,
+			"limit_price_not_allowed",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			status, body := doJSON(t, srv, http.MethodPost, "/api/broker/orders", c.body, "secret")
+			if status != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body = %s", status, body)
+			}
+			var got errorBody
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatalf("decode: %v (%s)", err, body)
+			}
+			if got.Code != c.code {
+				t.Fatalf("code = %q, want %q (%s)", got.Code, c.code, body)
+			}
+		})
+	}
+
+	// 三个请求都在发送前被拒：没有受理、没有占幂等位（查单只能是「从未发送过」）。
+	for _, id := range []string{"c-miss", "c-zero", "c-extra"} {
+		if _, err := mock.QueryOrder(t.Context(), id); !errors.Is(err, gateway.ErrOrderNotFound) {
+			t.Fatalf("%s: 校验失败的请求留下了痕迹：err = %v", id, err)
+		}
+	}
 }
 
 func TestWriteEndpointsRequireServiceToken(t *testing.T) {
@@ -231,7 +283,7 @@ func (s stubKillSwitch) EmergencyFlatten(context.Context, string) (*gateway.Emer
 	return nil, s.err
 }
 
-func TestAllTwelveSentinelCodesMapToWireCodes(t *testing.T) {
+func TestAllFourteenSentinelCodesMapToWireCodes(t *testing.T) {
 	cases := []struct {
 		sentinel error
 		status   int
@@ -244,6 +296,8 @@ func TestAllTwelveSentinelCodesMapToWireCodes(t *testing.T) {
 		{gateway.ErrOrderNotFound, http.StatusNotFound, "order_not_found"},
 		{gateway.ErrOrderNotCancelable, http.StatusConflict, "order_not_cancelable"},
 		{gateway.ErrInvalidOrder, http.StatusBadRequest, "invalid_order"},
+		{gateway.ErrLimitPriceRequired, http.StatusBadRequest, "limit_price_required"},
+		{gateway.ErrLimitPriceNotAllowed, http.StatusBadRequest, "limit_price_not_allowed"},
 		{gateway.ErrRateLimited, http.StatusTooManyRequests, "rate_limited"},
 		{gateway.ErrNotSupported, http.StatusNotImplemented, "not_supported"},
 		{gateway.ErrAccountMismatch, http.StatusForbidden, "account_mismatch"},

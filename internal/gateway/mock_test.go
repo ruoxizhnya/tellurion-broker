@@ -282,7 +282,7 @@ func TestSingleAccountDevModeKeepsIdempotencyScope(t *testing.T) {
 	limit := marketReq("c-2")
 	limit.AccountID = "ACC-1"
 	limit.OrderType = OrderLimit
-	limit.LimitPrice = 9.5
+	limit.LimitPrice = pricePtr(9.5)
 	if _, err := m.PlaceOrder(ctx, limit); err != nil {
 		t.Fatalf("PlaceOrder(limit): %v", err)
 	}
@@ -466,6 +466,32 @@ func TestPlaceOrderValidation(t *testing.T) {
 			r := marketReq("c-1")
 			r.OrderType = OrderLimit
 			return r
+		}(), ErrLimitPriceRequired},
+		// contracts v0.17.0 AD-1：显式 0 / 负数不是「没填」，但都不是可用的委托价，
+		// 同归「限价单缺价」这一码（调用方的修法一样：给一个有限正价）。
+		{"limit with zero price", func() OrderRequest {
+			r := marketReq("c-1")
+			r.OrderType = OrderLimit
+			r.LimitPrice = pricePtr(0)
+			return r
+		}(), ErrLimitPriceRequired},
+		{"limit with negative price", func() OrderRequest {
+			r := marketReq("c-1")
+			r.OrderType = OrderLimit
+			r.LimitPrice = pricePtr(-1)
+			return r
+		}(), ErrLimitPriceRequired},
+		// 市价单带价必须与「限价单缺价」分成两个码：修法相反（去价 vs 补价）。
+		{"market with price", func() OrderRequest { r := marketReq("c-1"); r.LimitPrice = pricePtr(10); return r }(), ErrLimitPriceNotAllowed},
+		// 显式 0 也是「带了价」——指针非 nil 就说明调用方写了这个字段。
+		{"market with zero price", func() OrderRequest { r := marketReq("c-1"); r.LimitPrice = pricePtr(0); return r }(), ErrLimitPriceNotAllowed},
+		// 多字段同时违规时不猜：不把「side 不对 + 市价带价」报成价格问题
+		// （否则调用方按 code 改完价还是 400，code 与 message 互相打架）。
+		{"bad side with market price stays generic", func() OrderRequest {
+			r := marketReq("c-1")
+			r.Side = "hold"
+			r.LimitPrice = pricePtr(10)
+			return r
 		}(), ErrInvalidOrder},
 		{"account mismatch", func() OrderRequest { r := marketReq("c-1"); r.AccountID = "ACC-2"; return r }(), ErrAccountMismatch},
 	}
@@ -531,7 +557,7 @@ func TestCancelOrder(t *testing.T) {
 	m, _, _ := newMock(t, MockOptions{Cash: 5000})
 	limit := marketReq("c-1")
 	limit.OrderType = OrderLimit
-	limit.LimitPrice = 9.5
+	limit.LimitPrice = pricePtr(9.5)
 	if _, err := m.PlaceOrder(context.Background(), limit); err != nil {
 		t.Fatalf("PlaceOrder: %v", err)
 	}

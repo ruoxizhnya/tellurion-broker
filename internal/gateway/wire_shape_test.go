@@ -12,6 +12,16 @@ import (
 // golden 是在本地 DTO 仍是独立结构体时（contracts 尚未引入）实测抓取的；
 // 迁移成 `tellurion-contracts/broker` 类型别名后，任何字段名、顺序、
 // omitempty 或空值处理的漂移都会红。
+//
+// **contracts v0.17.0（AD-1/AD-2）逐向量判定**（2026-12-01）：
+//   - `order_request_market`：`LimitPrice` 由值 0 变 nil，两版都省略该键 ⇒ 向量**不变**，
+//     改的是构造（指针）。若有人把 golden 补成 `"limit_price":0` 才是实现错了。
+//   - `order_request_limit`：值 10.5 → 指针 10.5，编码字节相同 ⇒ 向量**不变**。
+//   - `order_state`：`AvgFillPrice` 值 10.25 → 指针 10.25，编码字节相同 ⇒ 向量**不变**。
+//   - 其余 11 条与本轮契约变更无关的字段 ⇒ 向量**不变**。
+//
+// 契约把「缺失」与「显式 0」分开之后，旧向量集只覆盖了「有值」这一支，
+// 所以下面补三条**新**向量把三态钉死（这不是改期望值，是补覆盖）。
 func TestWireShapeUnchangedByContractMigration(t *testing.T) {
 	at := time.Date(2026, 11, 7, 9, 30, 0, 0, time.UTC)
 	cases := []struct {
@@ -20,14 +30,22 @@ func TestWireShapeUnchangedByContractMigration(t *testing.T) {
 		golden string
 	}{
 		{
+			// 市价单必须缺 limit_price（AD-1）：指针 nil ⇒ 键不出现，与迁移前逐字节一致。
 			"order_request_market",
 			OrderRequest{ClientOrderID: "c-1", AccountID: "A1", Symbol: "000001.SZ", Side: SideBuy, OrderType: OrderMarket, Quantity: 100},
 			`{"client_order_id":"c-1","account_id":"A1","symbol":"000001.SZ","side":"buy","order_type":"market","quantity":100}`,
 		},
 		{
 			"order_request_limit",
-			OrderRequest{ClientOrderID: "c-2", AccountID: "A1", Symbol: "600000.SH", Side: SideSell, OrderType: OrderLimit, Quantity: 200, LimitPrice: 10.5},
+			OrderRequest{ClientOrderID: "c-2", AccountID: "A1", Symbol: "600000.SH", Side: SideSell, OrderType: OrderLimit, Quantity: 200, LimitPrice: pricePtr(10.5)},
 			`{"client_order_id":"c-2","account_id":"A1","symbol":"600000.SH","side":"sell","order_type":"limit","quantity":200,"limit_price":10.5}`,
+		},
+		{
+			// 新增：市价单带价在 wire 上**可被识别**（键出现），不会因 omitempty 被吞掉——
+			// 这是网关能给出 400 limit_price_not_allowed 而不是静默忽略的前提。
+			"order_request_market_with_price",
+			OrderRequest{ClientOrderID: "c-3", AccountID: "A1", Symbol: "000001.SZ", Side: SideBuy, OrderType: OrderMarket, Quantity: 100, LimitPrice: pricePtr(10)},
+			`{"client_order_id":"c-3","account_id":"A1","symbol":"000001.SZ","side":"buy","order_type":"market","quantity":100,"limit_price":10}`,
 		},
 		{
 			"order_ack",
@@ -46,8 +64,22 @@ func TestWireShapeUnchangedByContractMigration(t *testing.T) {
 		},
 		{
 			"order_state",
-			OrderState{ClientOrderID: "c-1", BrokerOrderID: "XTP-1", Status: OrderPartiallyFilled, FilledQuantity: 50, AvgFillPrice: 10.25, RemainingQuantity: 50, LastUpdate: at},
+			OrderState{ClientOrderID: "c-1", BrokerOrderID: "XTP-1", Status: OrderPartiallyFilled, FilledQuantity: 50, AvgFillPrice: pricePtr(10.25), RemainingQuantity: 50, LastUpdate: at},
 			`{"client_order_id":"c-1","broker_order_id":"XTP-1","status":"partially_filled","filled_quantity":50,"avg_fill_price":10.25,"remaining_quantity":50,"last_update":"2026-11-07T09:30:00Z"}`,
+		},
+		{
+			// 新增（AD-2）：未成交 ⇒ 均价 nil ⇒ **键不出现**。迁移前这里恒发 `0`，
+			// 「没成交」与「均价 0」在 wire 上完全同形；现在只有这一种形状。
+			"order_state_unfilled_omits_avg_fill_price",
+			OrderState{ClientOrderID: "c-4", BrokerOrderID: "XTP-4", Status: OrderAccepted, FilledQuantity: 0, RemainingQuantity: 100, LastUpdate: at},
+			`{"client_order_id":"c-4","broker_order_id":"XTP-4","status":"accepted","filled_quantity":0,"remaining_quantity":100,"last_update":"2026-11-07T09:30:00Z"}`,
+		},
+		{
+			// 新增（AD-2）：显式 0 在 wire 上**显式写出**（指针非 nil 不被 omitempty 吞），
+			// 与「未成交」不同形；这种状态由 `OrderState.Validate` 拒，网关绝不产生。
+			"order_state_explicit_zero_avg_fill_price",
+			OrderState{ClientOrderID: "c-5", BrokerOrderID: "XTP-5", Status: OrderFilled, FilledQuantity: 100, AvgFillPrice: pricePtr(0), RemainingQuantity: 0, LastUpdate: at},
+			`{"client_order_id":"c-5","broker_order_id":"XTP-5","status":"filled","filled_quantity":100,"avg_fill_price":0,"remaining_quantity":0,"last_update":"2026-11-07T09:30:00Z"}`,
 		},
 		{
 			"fill",

@@ -1,7 +1,7 @@
 ---
 status: active
 last-verified: 2026-12-01
-verified-by: 2026-12-01 `arrival_price` 透传施工（`BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH`，pin 升 contracts `v0.12.0`）——§1.5.2 / §1.5.3 补字段与三态口径、§2.1 补 `invalid_order` 判据；此前：2026-11-11 文档对齐审计 —— G3 已收口 / core 旧面已删，校准 §1 现状段与实现矩阵、§1.5.1 读侧鉴权口径、§4 旧面行；此前 G1 施工（§1.5）、G7（施工 ⑤）撤单 `order_not_found` 判据、R2 裁决（ADR 0002）
+verified-by: 2026-12-01 `limit_price` / `avg_fill_price` 三态施工（`BROKER-V17-LIMIT-PRICE-AVGFILL-TRISTATE`，pin 升 contracts `v0.17.0`）——§1.5.2 / §1.5.3 补三态口径、§1.5.4 与 §2 由 12 码扩到 **14 码**（新增可区分的 400 `limit_price_required` / `limit_price_not_allowed`）、§2.1 补两行；此前：2026-12-01 `arrival_price` 透传施工（`BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH`，pin 升 contracts `v0.12.0`）——§1.5.2 / §1.5.3 补字段与三态口径、§2.1 补 `invalid_order` 判据；此前：2026-11-11 文档对齐审计 —— G3 已收口 / core 旧面已删，校准 §1 现状段与实现矩阵、§1.5.1 读侧鉴权口径、§4 旧面行；此前 G1 施工（§1.5）、G7（施工 ⑤）撤单 `order_not_found` 判据、R2 裁决（ADR 0002）
 ---
 
 # API Schema — tellurion-broker
@@ -107,8 +107,13 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 | `side` | `"buy"` \| `"sell"` | 否 | 其余值 → `invalid_order` |
 | `order_type` | `"market"` \| `"limit"` | 否 | 其余值 → `invalid_order` |
 | `quantity` | integer | 否 | >0，且是申报单位的整数倍（`internal/gateway/lot`） |
-| `limit_price` | number | 限价必填 / 市价省略 | 限价单缺失 → `invalid_order` |
+| `limit_price` | number | **三态**（限价必填 / 市价必须缺） | 限价单：**必须有且 > 0**（缺键 / `null` / 显式 `0` / 负数 / 非有限 → `400 limit_price_required`）；市价单：**必须缺**（带价含显式 `0` → `400 limit_price_not_allowed`，不静默忽略——否则调用方以为有价格保护） |
 | `arrival_price` | number | 是（**缺省即未覆盖**） | 调用方在决策时点捕获的到达价（ADR-048 D5）；缺省 / `null` → 不写键、记「未覆盖」；有值必须 **> 0 且有限**，显式 `0` / 负数 / `NaN` / `±Inf` → `invalid_order`（`0` 不是「到达价为零」） |
+
+> `limit_price` / `arrival_price` 都是 `tellurion-contracts v0.17.0` 的**指针三态**字段（`*float64` + `omitempty`）。
+> `limit_price` 的交叉校验（AD-1）**只在契约 `OrderRequest.Validate` 里有一份**，本仓不重写判据，只把拒绝
+> 归因成两个可区分的 400（见 §2.1）：`limit_price_required`（补价）与 `limit_price_not_allowed`（去价）
+> 是相反的修法，压成一个 `invalid_order` 会让调用方猜。两者都在 `Reserve` 之前，未发送、未占幂等位。
 
 > `arrival_price` 是 `tellurion-contracts v0.12.0` 的**可选**字段（`*float64` + `omitempty`，指针三态）。
 > 本仓只做透传：**不推算**、不用成交价 / 收盘价 / 0 顶替；未捕获就不写键（消费方 core `pkg/ledger` 据此记「不可判定」）。
@@ -127,7 +132,19 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 | `accepted_at` | RFC3339 | 否 | UTC |
 | `code` / `reason` | string | 是（omitempty） | 仅拒单/异常时出现 |
 
-**`OrderState`（查单 / 撤单结果）**：`client_order_id`(string, 否)、`broker_order_id`(string, 可空)、`status`(枚举, 否)、`filled_quantity`(integer, 否)、`avg_fill_price`(number, 否，无成交为 0)、`remaining_quantity`(integer, 否)、`last_update`(RFC3339, 否)、`code`/`reason`(string, 可空)、`arrival_price`(number, **可空**，见下)。
+**`OrderState`（查单 / 撤单结果）**：`client_order_id`(string, 否)、`broker_order_id`(string, 可空)、`status`(枚举, 否)、`filled_quantity`(integer, 否)、`avg_fill_price`(number, **三态**，见下)、`remaining_quantity`(integer, 否)、`last_update`(RFC3339, 否)、`code`/`reason`(string, 可空)、`arrival_price`(number, **可空**，见下)。
+
+**`avg_fill_price` 的三态口径（2026-12-01，contracts `v0.17.0` AD-2）**：
+
+| 状态 | wire | 判据 |
+|---|---|---|
+| `partially_filled` / `filled` | `"avg_fill_price":10.25` | **必须带**且 **> 0**（契约 `OrderState.Validate`）；缺了就是实现错——成交必有均价 |
+| 其余状态（`pending` / `accepted` / `cancelled` / `rejected` / `expired` / `unknown`） | **该键不出现** | 未成交 ⇒ 均价 `nil`。**不得填 `0`**：`0` 会被下游当成成本价参与计算，而「未成交」与「均价 0」必须是两种形状 |
+| 显式 `0`（只在脏数据里出现） | `"avg_fill_price":0` | 键会显式写出（指针非 nil 不被 `omitempty` 吞），`OrderState.Validate` 拒；网关**不产生**这种形状 |
+
+> 迁移前的形状是「恒发 `0`」（`float64` 值类型），未成交与均价 0 完全同形；`v0.17.0` 起两者在 wire 上可区分。
+> 本仓的输出面判据：`internal/gateway/price_fields_test.go` 的 `TestProducedOrderStatesSatisfyContractValidate`
+> 对**网关产生的每一种状态**跑一遍契约 `Validate`，`internal/gateway/wire_shape_test.go` 钉死三种 wire 形状。
 
 **`arrival_price` 的回带口径（2026-12-01，`BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH`）**：
 
@@ -150,7 +167,7 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 - `sold[]` 元素：`account_id`、`symbol`、`quantity`、`client_order_id`、`broker_order_id`(可空)、`avg_fill_price`、`filled_at`。
 - `skipped[]` 元素：`account_id`、`symbol`、`quantity`、`reason`。**`skipped` 非空不等于失败**：它是"没有确认成交"，逐条带原因。
 
-**错误信封**：`{"code": string, "message": string, "ack"?: OrderAck}`。`code` 取自 §2 的 12 个契约码，或下列**非订单**码（鉴权 / 装配，不属契约哨兵）：
+**错误信封**：`{"code": string, "message": string, "ack"?: OrderAck}`。`code` 取自 §2 的 14 个契约码，或下列**非订单**码（鉴权 / 装配，不属契约哨兵）：
 
 | code | HTTP | 场景 |
 |---|---|---|
@@ -159,16 +176,17 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 | `invalid_request` | 400 | body 不是合法 JSON / 缺 `reason` / 时间参数不是 RFC3339 |
 | `internal_error` | 500 | 未识别的错误（不猜成 4xx） |
 
-### 1.5.4 12 个契约码的 HTTP 映射
+### 1.5.4 14 个契约码的 HTTP 映射
 
 | code | HTTP | code | HTTP |
 |---|---|---|---|
 | `order_rejected` | 409 | `invalid_order` | 400 |
-| `unknown_state` | 409（未决，**禁止重发**） | `rate_limited` | 429 |
-| `channel_down` | 503 | `not_supported` | 501 |
-| `duplicate_order` | 409 | `account_mismatch` | 403 |
-| `order_not_found` | 404 | `insufficient_buying_power` | 409 |
-| `order_not_cancelable` | 409 | `idempotency_store_unavailable` | 503 |
+| `unknown_state` | 409（未决，**禁止重发**） | `limit_price_required` | 400 |
+| `channel_down` | 503 | `limit_price_not_allowed` | 400 |
+| `duplicate_order` | 409 | `rate_limited` | 429 |
+| `order_not_found` | 404 | `not_supported` | 501 |
+| `order_not_cancelable` | 409 | `account_mismatch` | 403 |
+| `insufficient_buying_power` | 409 | `idempotency_store_unavailable` | 503 |
 
 > `order_rejected` 的响应**同时**带 `ack`（回执留痕，§2 的"ack 与 error 同时非 nil"在 HTTP 面翻译成 409 + `ack` 字段）。
 
@@ -185,7 +203,7 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 
 ## 2. 错误码与 fail-closed 语义
 
-> **12 个 code = 12 个 Go 哨兵**。调用方只 `errors.Is` 契约哨兵；适配器私有错误（如 XTP `ErrOffline`）必须在边界翻译成本表之一。
+> **14 个 code = 14 个 Go 哨兵**。调用方只 `errors.Is` 契约哨兵；适配器私有错误（如 XTP `ErrOffline`）必须在边界翻译成本表之一。
 
 | code | Go 哨兵 | 含义（判据） | 发送了吗 | 调用方行为 |
 |---|---|---|---|---|
@@ -196,6 +214,8 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 | `order_not_found` | `ErrOrderNotFound` | 网关**能证明**从未发送过该 ID | 否 | 可按新单处理（由调用方决定）；不得据此推断柜台侧不存在 |
 | `order_not_cancelable` | `ErrOrderNotCancelable` | 已成交 / 已过期 / 已终态，不可撤 | 否 | 查单取终态；不重试撤单 |
 | `invalid_order` | `ErrInvalidOrder` | 参数不合法 / 违反申报数量规则 | 否 | 修参数后重新提交（**新** `ClientOrderID`） |
+| `limit_price_required` | `ErrLimitPriceRequired` | 限价单没有**可用**的委托价（缺键 / `null` / 显式 `0` / 负数 / 非有限；契约 AD-1 `OrderRequest.Validate`） | 否 | **补价**后重提（有限正数）；修法不是「换 ID」而是先把参数修对 |
+| `limit_price_not_allowed` | `ErrLimitPriceNotAllowed` | **市价单带了 `limit_price`**（含显式 `0`；契约 AD-1） | 否 | **去掉该字段**（市价单没有价格保护，写了也不生效，所以宁可 400 也不静默忽略） |
 | `rate_limited` | `ErrRateLimited` | 柜台限流，且**确定未送达** | 否 | 退避后可用**同一** `ClientOrderID` 重试；响应**必带 `Retry-After`（整数秒）**——本仓不持有柜台限流窗口，取本仓声明的最小退避单位 `1`（`internal/httpapi/httpapi.go` `rateLimitedRetryAfter`，与 risk 等兄弟仓同口径），调用方按该值退避而非立即重发 |
 | `not_supported` | `ErrNotSupported` | 通道不支持该能力（如 XTP 未实现 `QueryFills`） | 否 | 降级或拒绝；**禁止**伪造成功形状 |
 | `account_mismatch` | `ErrAccountMismatch` | `accountID` 不属于本通道 | 否 | 配置错误，fail-loud |
@@ -219,6 +239,8 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 | 幂等冲突 `duplicate_order` | 同 `client_order_id`、**不同载荷**；**未发送**，绝不发第二笔 | 不重试；先查原单 / 核对载荷；只有确认原单不存在且确需新单时才用**新 ID**，并在事故记录里写清 |
 | 申报数量不合规 `invalid_order`（`internal/gateway/lot`） | 通道侧校验失败：入参非法（`invalid_input`）、数量 ≤0、非申报单位整数倍（`not_lot_multiple`）、不足一手（`zero_quantity`）、超可用（`exceeds_available_quantity`）、超资金（`insufficient_capital`）、涨跌停越界（`price_above_limit_up` / `price_below_limit_down`）；**未发送** | 修参数后重新提交；**用新 `client_order_id`**（不要让同一 ID 携带不同载荷，否则会变成 `duplicate_order`）；不要靠网关缩量 / 抬量 |
 | 到达价非法 `invalid_order`（`Mock.validate`） | `arrival_price` 非 nil 且不是有限正数（显式 `0` / 负数 / `NaN` / `±Inf`）；**未发送**、**未占幂等位**（校验在 `Reserve` 之前）。`0` 不是「到达价为零」，是脏数据 | 修调用方：没有观测就不传该字段（缺省 = 未覆盖），不要用 0 占位 |
+| 限价单缺价 `limit_price_required`（`Mock.validate` → 契约 `OrderRequest.Validate`） | 限价单的 `limit_price` 缺键 / `null` / 显式 `0` / 负数 / 非有限；**未发送**、**未占幂等位** | **补价**：给一个有限正数。与下一行是**两个码**，因为修法相反 |
+| 市价单带价 `limit_price_not_allowed`（同上） | 市价单带了 `limit_price`（非 nil，含显式 `0`）。**不静默忽略**：那会让调用方以为有价格保护；**未发送**、**未占幂等位** | **去价**：市价单不写该键。若确实要价格保护，改成限价单（那是另一张单，需新的 `client_order_id`） |
 
 > 六类里的后两类在本仓的落点：幂等冲突由 `AckStore.Reserve` + 指纹比对判定（`internal/gateway/mock.go`）；申报数量由 `internal/gateway/lot` 判定——`Mock.PlaceOrder` 直接校 `ValidateQuantity`（显式数量），`Size` 的超可用 / 超资金 / 涨跌停拒单原因发生在调用方算量阶段，同归 `invalid_order`。两者都在发送前，因此都不会产生柜台订单。
 
@@ -242,6 +264,8 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
   - 清仓单的 `ClientOrderID` 必须**区分轮次**（同一笔持仓重入用同一个 ID；卖掉后重建仓要用新 ID）——否则会重放上一轮的已成交回执，把没下单的持仓报成清仓成功。
   - 重放来的那一单**不算**本次清仓的凭据 → 只能进 `Skipped`。
 
+- **载荷指纹跨版本不变**（`internal/gateway.Fingerprint`）：`request_fingerprint` 是**持久化**判据，字段表与编码口径都冻结。contracts `v0.17.0` 把 `LimitPrice` 改成指针后，指纹里**缺价仍归一成 `0`**——否则升级前占位的市价单重试时会被判成「同 ID 不同载荷」（`duplicate_order`），把「必须查单」的 `unknown_state` 降级成「换 ID 重发」= 柜台第二笔。门禁 = `TestFingerprintStableAcrossLimitPricePointerMigration`（钉的是**升级前实测**的两个 sha256）。
+
 ## 4. 版本与兼容
 
 | 面 | 稳定性 | 变更规则 |
@@ -249,7 +273,7 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 | 四个 port 的方法集 | 新增（S1 后 frozen） | 加方法 = MAJOR；新能力走独立 port = MINOR |
 | DTO 字段 | stable | 加字段 = MINOR；改名 / 删除 / 改单位 = MAJOR |
 | `OrderStatus` 八值 | stable | 加非终态 = MINOR；加终态或改 `unknown` 语义 = MAJOR |
-| 12 个错误码 | stable | 加新哨兵 = MINOR；改某个 code 的可重试性 / 含义 = MAJOR |
+| 14 个错误码 | stable | 加新哨兵 = MINOR；改某个 code 的可重试性 / 含义 = MAJOR |
 | `ClientOrderID` 幂等语义 | frozen | 派生 / 重放语义改 = MAJOR |
 | `QuerySettlement` 快照口径 | frozen | 从快照改逐笔 = MAJOR |
 

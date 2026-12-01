@@ -131,7 +131,9 @@ func TestAckGate_RepeatedQueryAfterReconnectStaysUnknown(t *testing.T) {
 		if state.Status != OrderUnknown {
 			t.Fatalf("QueryOrder #%d status = %q, want unknown", i+1, state.Status)
 		}
-		if state.FilledQuantity != 0 || state.AvgFillPrice != 0 {
+		// 未确认不得携带任何成交事实：均价是 nil（不是 0——0 与「未成交」不能同形，
+		// contracts v0.17.0 AD-2 已把它变成指针）。
+		if state.FilledQuantity != 0 || state.AvgFillPrice != nil {
 			t.Fatalf("QueryOrder #%d must not carry fill facts: %+v", i+1, state)
 		}
 	}
