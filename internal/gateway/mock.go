@@ -29,6 +29,14 @@ type MockOptions struct {
 	LotSize int
 	// Reject 是故障注入：返回非空 code 表示柜台明确拒单（用于测试与回放）。
 	Reject func(req OrderRequest) (code, reason string)
+	// NoAck 是**回执丢失**注入：返回 true 表示这一单已在途，但回执没到手
+	// （超时 / 丢包 / 发送后断连），网关没有拿到任何柜台结论。
+	//
+	// 触发时 `PlaceOrder` 返回 `nil + ErrUnknownState`：既不是「已受理」，更不是
+	// 「已成交」；幂等映射里只留占位（无 ack），重放与查单都只能照着占位报未知
+	// （v2.0 `I-V36.P5` broker 腿 / `E-V36-2`）。
+	// 柜台侧究竟有没有执行**不作断言**——那是查单与对账的事，不是网关能猜的。
+	NoAck func(req OrderRequest) bool
 }
 
 // Mock 是 BrokerGateway + SettlementQuerier + KillSwitch + HealthChecker 的
@@ -44,6 +52,7 @@ type Mock struct {
 	prices    map[string]float64
 	lotSize   int
 	reject    func(OrderRequest) (string, string)
+	noAck     func(OrderRequest) bool
 	connected bool
 	seq       int
 	orders    map[string]*OrderState // key: stateKey(clientOrderID)
@@ -73,6 +82,7 @@ func NewMock(opts MockOptions) *Mock {
 		prices:    opts.Prices,
 		lotSize:   opts.LotSize,
 		reject:    opts.Reject,
+		noAck:     opts.NoAck,
 		connected: true,
 		orders:    make(map[string]*OrderState),
 		positions: make(map[string]*Position),
@@ -170,6 +180,14 @@ func (m *Mock) PlaceOrder(ctx context.Context, req OrderRequest) (*OrderAck, err
 		return nil, fmt.Errorf("%w: reserve: %v", ErrIdempotencyStoreUnavailable, err)
 	} else if !created {
 		return replayAck(req, fingerprint, existing)
+	}
+
+	// 回执丢失：这一单已送出，但没有任何柜台结论。只能报 unknown + nil ack——
+	// 回 accepted 等于把「未确认」说成「已受理」，回 filled 等于凭空造成交。
+	// 占位已在 Reserve 落下且不再改写，所以重放 / 查单都只能继续报未知。
+	if m.noAck != nil && m.noAck(req) {
+		return nil, fmt.Errorf("%w: client_order_id %q got no acknowledgement; %s",
+			ErrUnknownState, req.ClientOrderID, unknownStateHint)
 	}
 
 	ack, err := m.execute(req)

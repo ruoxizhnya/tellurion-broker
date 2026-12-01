@@ -5,6 +5,7 @@ verified-by: 2026-12-01 真钱重开条件收窄（主任裁决，ODR-077 + 本�
 completed-2026-12-01: v2.0 W3 `I-V17.P4`（broker 腿）✅ —— `internal/reconcile` 补「差异未分类」机械判据 + 「差异未处置禁止发布 TCA」发布闸（`GateForTCA`）；提交见 `git log --grep "I-V17-P4"`，证据 `reports/v2/COVERAGE.d/E-V17-3-broker-reconcile.md`；同批立跨仓阻塞 `BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH` ⛔
 completed-2026-12-01: `BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH` ✅ —— pin 升 `tellurion-contracts v0.12.0`，`Mock` 只透传到达价（捕获才写键 / 未捕获不写键 / 显式 0 报 `invalid_order`），指纹不含该字段；5 条破坏验证逐条复红。提交见 `git log --grep BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH`，原文与施工记录在 `docs/archive/tasks-archive-2026-12.md`
 completed-2026-11-13: `BROKER-CI-GATES` ✅（提交见 `git log --grep BROKER-CI-GATES`；实测库侧 9 条 SKIP→PASS、覆盖率 78.0% → 门 73%），原文与施工记录在 `docs/archive/tasks-archive-2026-11.md`
+completed-2026-12-01: v2.0 `I-V36.P5`（**broker 腿**）✅ —— 「无 ACK 不得视为成交」门禁：`MockOptions.NoAck` 注入回执丢失（超时/丢包/发送后断连），`PlaceOrder` 回 `nil + unknown_state`（不回 `accepted`/`filled`），重放与重复查单都不推进成成交；证据 `reports/v2/COVERAGE.d/E-V36-2-broker-ack.md`，原文与施工记录在 `docs/archive/tasks-archive-2026-12.md`。**`E-V36-2` 整体仍未通过**：ACK 语义主体 = core `pkg/ledger/ack.go`，不给本仓发牌（见 §二）
 ---
 
 # TASKS — tellurion-broker 未完成项
@@ -60,6 +61,8 @@ completed-2026-11-13: `BROKER-CI-GATES` ✅（提交见 `git log --grep BROKER-C
 > **2026-12-01 订正**：上一句「重开条件不变」只对 2026-11-30 当日有效；真钱重开条件已按 `ODR-077` + `ADR-0005` 收窄为「系统全面验证通过 + 主任明确启动 + 原 P1~P5」。本仓仍无可开工单。
 >
 > **2026-12-01 v2.0 W3 派单订正（推翻本小节 2026-11-30 的「无 v2 增量」口径）**：`tellurion-docs:docs/design/v2-0-implementation-design.md` §1 表与 §3 矩阵对本仓只分配两项 —— `I-V17.P4`（对账，复用 `internal/reconcile`，E-V17-3）与 `I-V17.P1` 的「broker 只回传 `arrival_price`」；§2.2 W3 串行表无其他 broker 条目。前者已收口（见 frontmatter `completed-2026-12-01`）；后者原因 contracts 缺字段立 `BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH` ⛔，**2026-12-01 随 contracts `v0.12.0` 发版 + 本仓升 pin 施工完成 ✅**。**执行账本持久化不在本仓**：ADR-048 D4/D5 已裁定唯一权威归 core `pkg/ledger`，本仓不建表、不立 ADR（见 `db-schema.md` §1/§4/§5）。
+>
+> **2026-12-01 追加派单（主任）**：`I-V36.P5` 的 **broker 腿** —— 通道边界「无 ACK 不得视为成交」门禁（`E-V36-2`）。分配面由上句的两项变三项；门禁已落 `internal/gateway/ack_gate_test.go`（frontmatter `completed-2026-12-01`），证据 `reports/v2/COVERAGE.d/E-V36-2-broker-ack.md`。**`I-V36.P5` 主体（ACK = 订单/持仓落账确认）仍不在本仓**，挂起与重开条件见 §二指针表。
 
 ## 二、跨仓指针（不在本仓，勿双写）
 
@@ -68,6 +71,7 @@ completed-2026-11-13: `BROKER-CI-GATES` ✅（提交见 `git log --grep BROKER-C
 | core 侧通道核对与运行期复校验 | `tellurion:docs/TASKS.md` → `CORE-BROKER-RUNTIME-RECHECK` / `CORE-BROKER-STARTUP-PRECONDITION` |
 | 报文契约形状 | `tellurion-contracts:docs/TASKS.md` |
 | `live` + 回环地址的告警级别（`BROKER-LIVE-LOOPBACK-GUARD`，2026-11-13 裁决 A：维持 Warn + 成文） | **实现不在本仓**：`tellurion:pkg/brokerhttp/trader.go:78-99`（`resolveChannel` live 分支 + `isLoopbackHost`）。本仓无等价代码，仅有 `cmd/brokergateway/main.go:98-101` 关于 `/version.channel` 的注释；成文与 core 台账归 `tellurion`。原文、位置订正与裁决见 [`archive/tasks-archive-2026-11.md`](archive/tasks-archive-2026-11.md#BROKER-LIVE-LOOPBACK-GUARD) |
+| `I-V36.P5` **主体**：ACK = 订单/持仓落账确认（`E-V36-2` 的账本侧判据 `TestAckChain`） | **不在本仓**：`tellurion:pkg/ledger/ack.go`（`tellurion-docs:docs/design/v2-0-implementation-design.md` §2.2 V-36；明写**不复用** `broker.order_acks`）。本仓只做**通道边界**：「无 ACK 不得视为成交」已落 `internal/gateway/ack_gate_test.go`（`I-V36.P5` broker 腿）。**重开条件**：core 立 `I-V36.P5` 施工单并落 `pkg/ledger/ack.go`（ACK 形状若需跨仓共享，先由 contracts 发版、本仓再升 pin 消费——本仓不做 ACK 落账、不建表） |
 
 ## 维护本文件
 

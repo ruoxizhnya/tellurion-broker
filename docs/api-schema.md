@@ -237,6 +237,7 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 - `QueryOrder` / 查询面只读，天然幂等。
 - **映射读失败 = `idempotency_store_unavailable`，不是 `channel_down`**（R10，2026-11-07）：`CancelOrder` / `QueryOrder` 读幂等映射失败时报的是**本仓存储不可用**，不是「柜台侧不可达」——这一单可能已在柜台上，调用方不能按线路故障处置。真正的断连路径（`Disconnect()` / 发送前连接判定）仍报 `channel_down`。
 - 重试只允许在**确定未送达**时进行（`rate_limited` / 显式失败）；`unknown_state` 必须先 `QueryOrder`。
+- **无 ACK 不得视为成交**（v2.0 `I-V36.P5` **broker 腿** / `E-V36-2`）：超时 / 丢包 / 发送后断连等**没拿到柜台回执**的情形，结论恒为 `unknown_state` 且 `ack` 恒为 `nil`——不得回 `accepted`（把「未确认」说成「已受理」），更不得回 `filled`；幂等映射里只留占位，**重放与重复查单都不得把它推进成成交**（`QueryOrder` 继续返回 `OrderUnknown`）。「已知失败」（`order_rejected` / `insufficient_buying_power`，带回执留痕）与「不知道」（`unknown_state`，无回执）**必须是两个 code**，不得压成一个失败。门禁 = `internal/gateway/ack_gate_test.go`（`go test ./internal/gateway -run '^TestAckGate' -v`）；账本侧 ACK 语义（订单/持仓落账确认）**不在本仓**，归 core `pkg/ledger`（`I-V36.P5` 主体，见 `TASKS.md` §二）。
 - `EmergencyFlatten` 重入不重复卖：已无持仓 → 空 `Sold` + `nil`；每个 `Sold` 必须对应真实提交并确认的订单，未确认进 `Skipped`。
   - 清仓单的 `ClientOrderID` 必须**区分轮次**（同一笔持仓重入用同一个 ID；卖掉后重建仓要用新 ID）——否则会重放上一轮的已成交回执，把没下单的持仓报成清仓成功。
   - 重放来的那一单**不算**本次清仓的凭据 → 只能进 `Skipped`。

@@ -8,6 +8,7 @@
 | ID | 标题 | 收口日期 | commit | 证据 |
 |---|---|---|---|---|
 | `BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH` | 执行账本 `arrival_price` 回传（原 ⛔ 跨仓阻塞） | 2026-12-01 | 见 `git log --grep BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH` | 本文 §1.3；`internal/gateway/arrival_price_test.go`、`internal/httpapi/arrival_price_test.go` |
+| `I-V36.P5`（broker 腿） | 无 ACK 不得视为成交 —— 通道边界门禁（`E-V36-2`） | 2026-12-01 | 见 `git log --grep I-V36-P5` | 本文 §2.3；`internal/gateway/ack_gate_test.go`、`reports/v2/COVERAGE.d/E-V36-2-broker-ack.md` |
 
 ---
 
@@ -88,3 +89,82 @@ go test -cover ./internal/gateway/ ./internal/httpapi/
 2. **重放不携带捕获价**：`OrderAck` 无该字段（契约有意不加），同 ID 重放返回的是订单结论 + `idempotent_replay=true`，调用方据查单取 `OrderState.arrival_price`。
 3. **重启后查单不带到达价**：本进程无捕获事实时不回带（`unknown` 状态）。要跨重启保留需把到达价写进 `broker.order_acks`（当前表只有指纹与回执），属新表结构变更，本单不做。
 4. **XTP 通道未验证**：`XTPTrader` 仍是 fail-closed 骨架（所有路径 `channel_down`，X6c 挂起），「真钱通道回带」随 X6c 验收。
+
+---
+
+## I-V36.P5（broker 腿）· 无 ACK 不得视为成交 —— 通道边界门禁（`E-V36-2`）[P1] ✅ 2026-12-01
+
+### 2.1 原文（立单时）
+
+- **① 目标**：在通道边界钉住「柜台没回 ACK 时不得把订单当成交」：超时 / 丢包 / 重连后查单不确定一律按**未确认**处理，不拿本地状态冒充成交、也不当成「已受理」往上抛；未确认要能与已知失败区分；重放与重复查询不得把未确认推进成已成交。
+- **② 上下文**：`tellurion-docs:docs/design/v2-0-implementation-design.md` §2.2 V-36 的 `I-V36.P5`（现状实测：「无 ACK；`broker.order_acks` 不可复用」）与 §3 矩阵 `E-V36-2`（原文：「broker `ackstore` 的 `TestMemoryAckStore*` 只测存储原子性；缺『无 ACK 不得视为成交』断言，由 `I-V36.P5` 补：**门禁未建**」）。仓内实测：`internal/ackstore` 的 `TestPgStore_ReservationWithoutAckStaysUnknown` 只钉住「占位无 ack」这一**存储事实**；`Mock` 只有 `Reject`（明确拒单）注入，**没有回执丢失注入**，因此「柜台不回 ACK」这条路径在测试里根本命中不了。
+- **③ 要求**：① 回执缺失 → `unknown_state`，`ack` 必须为 `nil`（不得回 `accepted` / `filled`）；② 幂等映射只留占位，重放与重复查单都不得写出 ack；③ 未确认（`unknown_state`）与已知失败（`order_rejected` / `insufficient_buying_power`，带回执）必须是两个可机械区分的 code；④ 紧急清仓不得把未确认的卖出报成 `Sold`。
+- **④ 约束与非目标**：**不做** ACK 落账（订单/持仓落账确认的唯一权威 = core `pkg/ledger`，ADR-048 D4/D5；设计明写**不复用** `broker.order_acks`）；不改 wire 形状、不新增表、不改契约 pin；不接真钱通道（ADR-0003 / 0005 冻结）。
+- **⑤ 验收**：判据用例真跑命中（`go test ./internal/gateway -run '^TestAckGate' -v`，5 条）；破坏验证 = 去掉回执丢失判定 ⇒ 5 条全红，逐字节还原后复绿；收口前跑本仓全量。
+- **⑥ 边界**：本仓只钉**通道边界**这一段；ACK 语义主体（落账确认）归 core `pkg/ledger/ack.go`（`I-V36.P5`），本仓不越界。
+- **挂起腿（不在本仓，重开条件写死）**：`I-V36.P5` 主体 = `tellurion:pkg/ledger/ack.go` + 验收 `go test ./pkg/ledger -run TestAckChain -v`。**归属** = core 台账（`tellurion:docs/TASKS.md`）。**重开条件** = core 立 `I-V36.P5` 施工单并落 `pkg/ledger/ack.go`；若 ACK 形状需跨仓共享，先由 `tellurion-contracts` 发版、本仓再升 pin **消费**（本仓不做 ACK 落账、不建表）。在此之前 **`E-V36-2` 整体不得声称通过**。
+
+### 2.2 施工记录（2026-12-01）
+
+| 改动 | 落点 |
+|---|---|
+| 回执丢失注入 | `internal/gateway/mock.go` 的 `MockOptions.NoAck`（超时 / 丢包 / 发送后断连）；`Mock.PlaceOrder` 在 `Reserve` **之后**、`execute` **之前**判定 |
+| 结论形状 | 命中时 `return nil, ErrUnknownState`（带「不得重发 / 先查单」提示）——**不**回 `accepted`，更不执行 `execute`（不撮合、不写本地订单状态、不动现金持仓） |
+| 占位不被洗白 | `Reserve` 落下的占位不再改写；`Load` 到空 `Ack.Status` 的重放 / 查单路径维持既有 `unknown_state` / `OrderUnknown` 口径 |
+| 门禁用例 | 新增 `internal/gateway/ack_gate_test.go`（5 条，见 §2.3） |
+| 文档 | `docs/api-schema.md` §2.1 增「无 ACK 不得视为成交」不变量；`docs/ARCHITECTURE.md` §9.8 能力表 + §10 增量；`docs/TASKS.md` frontmatter + §二 跨仓指针 |
+
+**没做的事（防误读）**：没有改 12 个 wire code、没有改 `broker.order_acks` 表结构、没有把 `order_acks` 当 ACK 用、没有新增契约字段。
+
+### 2.3 验收与破坏验证
+
+`-run` 真匹配证明（防「零匹配也 exit 0」）：
+
+```
+$ go test ./internal/gateway -list '^TestAckGate' -count=1
+TestAckGate_NoAckIsNotAFill
+TestAckGate_ReplayDoesNotPromoteUnackedOrder
+TestAckGate_RepeatedQueryAfterReconnectStaysUnknown
+TestAckGate_KnownFailureIsNotUnknown
+TestAckGate_UnackedFlattenIsNotSold
+ok  	tellurion-broker/internal/gateway	0.057s
+```
+
+| 用例 | 钉住的判据 |
+|---|---|
+| `TestAckGate_NoAckIsNotAFill` | 无回执 ⇒ `unknown_state` 且 `ack == nil`；映射留占位（`Ack.Status == ""`）；零成交、零持仓、现金不动 |
+| `TestAckGate_ReplayDoesNotPromoteUnackedOrder` | 同 ID 同载荷重放 3 次仍是 `unknown_state` + `nil` ack，占位不被补写、不产生成交/持仓 |
+| `TestAckGate_RepeatedQueryAfterReconnectStaysUnknown` | 断连 → 重连后连续查单仍是 `OrderUnknown` + 无成交事实；查单只读，不改写占位 |
+| `TestAckGate_KnownFailureIsNotUnknown` | 明确拒单 ⇒ `ErrOrderRejected` + 非 nil 回执；无回执单 ⇒ `ErrUnknownState` + `nil` ack，且**不**匹配 `ErrOrderRejected` / `ErrOrderNotFound` / `ErrInsufficientBuyingPower` |
+| `TestAckGate_UnackedFlattenIsNotSold` | `EmergencyFlatten` 对未确认卖出：`Sold` 空、`SoldTotal=0`、进 `Skipped`，持仓原样 |
+
+全量（仓根，2026-12-01，无 `BROKER_TEST_DSN` ⇒ `ackstore` 的 DB 腿按设计 SKIP）：
+
+```
+gofmt -l .           空输出
+go build ./...       EXIT=0
+go vet ./...         EXIT=0
+go test ./... -count=1 -coverprofile=<tmp>/broker-cover-v36.out
+  cmd/brokergateway        ok  18.9%
+  internal/ackstore        ok   4.8%（无 DSN）
+  internal/gateway         ok  91.5%（改前 90.2%）
+  internal/gateway/lot     ok 100.0%
+  internal/httpapi         ok  76.7%
+  internal/reconcile       ok  92.7%
+go tool cover -func=<tmp>/broker-cover-v36.out | tail -1
+  total: (statements) 75.1%    ← 门阈值 73%（AGENTS.md §2），通过
+```
+
+破坏验证（**`%TEMP%/broker-bv-v36` 目录副本**，共享工作树未执行任何变异）：
+
+| 变异 | 结果 |
+|---|---|
+| M1 回执丢失判定失效（`if m.noAck != nil && m.noAck(req) {` → `if false && ...`，等于「没 ACK 也照常回成交」） | **红 5/5**：五条门禁用例全 FAIL（含 `TestAckGate_UnackedFlattenIsNotSold` 把未确认卖出报成 `Sold`） |
+| 逐字节还原（用工作树原文件覆盖副本，SHA256 一致） | **绿 5/5**，`ok tellurion-broker/internal/gateway` |
+
+### 2.4 未覆盖 / 边界（不冒充通过）
+
+1. **`E-V36-2` 整体仍未通过**：账本侧判据 `TestAckChain`（core `pkg/ledger`）未建，属 `I-V36.P5` 主体，按设计挂起（归属与重开条件见 §2.1 末条）。本仓只提供**通道边界**这一段，不足以给 `E-V36-2` 发牌。
+2. **真实柜台未验证**：`XTPTrader` 仍是 fail-closed 骨架（X6c 挂起），超时 / 丢包的**真实**表现、柜台可查窗口对「未确认」的收敛随 X6c。
+3. **Mock 不臆造柜台事实**：注入命中时不写本地订单状态、不撮合——语义是「网关没有拿到结论」，**不是**「柜台一定没执行」。真实世界里这一单可能已在柜台上，出口是查单 / 对账 / 人工介入（真钱不做自动补偿，`api-schema.md` §2）。
+4. **ACK 落账不做**：ADR-048 D4/D5 已裁唯一权威 = core `pkg/ledger`；本仓建 ACK 表即双主，`db-schema.md` §1/§4/§5 的口径不变。
