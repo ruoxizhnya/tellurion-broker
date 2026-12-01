@@ -92,6 +92,12 @@ type EmergencyFlattenResult = broker.EmergencyFlattenResult
 // 还是「不同载荷（duplicate_order）」。契约类型不能加方法，故保留为自由函数。
 //
 // 只取参与下单的字段，且按固定顺序序列化，因此与结构体字段声明顺序无关。
+//
+// **不含 `ArrivalPrice`**（BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH）：它是调用方侧
+// 决策时点观测，不透传给柜台，改它不会让这一单变成另一笔；而指纹是**持久化**
+// 判据（`broker.order_acks.request_fingerprint`），往字段表里加东西会让升级前
+// 占位的订单在重试时被判成「同 ID 不同载荷」，把 `unknown_state`（必须查单）
+// 误报成 `duplicate_order`（会被理解成「换个 ID 重发」）——柜台就是两笔。
 func Fingerprint(r OrderRequest) string {
 	b, err := json.Marshal([]any{r.ClientOrderID, r.AccountID, r.Symbol, r.Side, r.OrderType, r.Quantity, r.LimitPrice})
 	if err != nil {

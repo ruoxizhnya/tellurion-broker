@@ -87,5 +87,5 @@ ok  	tellurion-broker/internal/reconcile	0.147s   EXIT=0
 
 1. **真实 broker 侧 `QuerySettlement`**：随 `X6c` 挂起（ADR-0003 + 0005），本轮未做；本闸的输入仍来自快照对账，生产装配今天在 core 侧是「自己对自己」的自检形态（`dataflow.md` §2 第 14 条）。
 2. **闸的消费方未接线**：`Publishable=false` 的阻断由 core 账本 / analytics 报告链执行；本仓只提供结论（留痕与告警归 risk，X3）。
-3. **`arrival_price` 回传未做**：`tellurion-contracts v0.11.0` 的 `broker/orders.go` 无该字段，跨仓阻塞登记在 `docs/TASKS.md` → `BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH` ⛔。
+3. **`arrival_price` 回传**：2026-12-01 已解除阻塞并施工完成 ✅ —— `tellurion-contracts v0.12.0` 增可选字段，本仓升 pin 后只透传（捕获才写键 / 未捕获不写键 / 显式 0 报 `invalid_order`）。原文与破坏验证见 [`docs/archive/tasks-archive-2026-12.md`](../../../docs/archive/tasks-archive-2026-12.md#BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH)；本报告 §1 的对账判据不受影响（到达价属订单面，不进差异分类）。
 4. **执行账本持久化不做**：ADR-048 D4/D5 已裁定唯一权威归 core `pkg/ledger`；本仓建表即双主（`db-schema.md` §1/§4/§5）。

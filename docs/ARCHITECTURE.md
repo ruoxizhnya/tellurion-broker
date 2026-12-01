@@ -287,6 +287,7 @@ type HealthChecker interface {
 > 本节只记**本仓在 v2.0 中会多做什么**，是目标而非现状；现行行为以上文与三份契约为准。v2.0 的唯一目标真相在 `tellurion-docs:docs/design/v2-0-target-architecture.md`，本仓不复制其正文；施工只认 `tellurion:docs/TASKS.md` 的工单，所需 ADR 未 `Accepted` 前不得当成已批准，未触发不建设。（2026-11-30 增补）
 
 - **本仓增量**：**无 v2.0 目标增量**；继续维持 Mock 边界。
-- **2026-12-01 订正（v2.0 W3 派单）**：`tellurion-docs` 实现设计 §1/§3 对本仓只分配 `I-V17.P4`（对账复用 + 差异出口闸，已落 `internal/reconcile/gate.go`）与 `I-V17.P1` 的「只回传 `arrival_price`」（被 contracts 缺字段阻塞，见 `docs/TASKS.md` → `BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH`）。**执行账本持久化不做**：ADR-048 D4/D5 已裁定唯一权威归 core `pkg/ledger`，本仓建镜像即双主（`db-schema.md` §1/§4/§5）。除此之外仍无 v2.0 目标增量。
+- **2026-12-01 订正（v2.0 W3 派单）**：`tellurion-docs` 实现设计 §1/§3 对本仓只分配 `I-V17.P4`（对账复用 + 差异出口闸，已落 `internal/reconcile/gate.go`）与 `I-V17.P1` 的「只回传 `arrival_price`」。**执行账本持久化不做**：ADR-048 D4/D5 已裁定唯一权威归 core `pkg/ledger`，本仓建镜像即双主（`db-schema.md` §1/§4/§5）。除此之外仍无 v2.0 目标增量。
+- **2026-12-01 施工完成（`BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH`）**：pin 升 `tellurion-contracts v0.12.0`（`OrderRequest` / `OrderState` 各带可选 `ArrivalPrice *float64`），本仓只做透传——`Mock.execute` 把调用方捕获值抄进 `OrderState`（拒单状态同样回带），未捕获保持 nil（不写键、不填 0、不拿成交价顶替），`Mock.validate` 对显式 `0` / 负数 / `NaN` / `±Inf` 报 `invalid_order`（未发送、未占幂等位）。`Fingerprint` **不含**该字段（持久化判据，见 `api-schema.md` §1.5.2 注）。**回带 ≠ 落账**：账本形状与消费仍归 core `pkg/ledger`。
 - **门禁关联**：真钱重开**不在 P0–P2 前置**；受 [`adr/0003`](adr/0003-真钱通道暂不实施与重开条件.md) 约束（P1~P5 同时取证 + 另立 X6c 工单 + 另立真钱形态 ADR）。
 - **不变边界**：网关不做风控、不改订单内容（除柜台最小单位换算）、不做本地交易真相；Mock 全绿 ≠ 实盘就绪。

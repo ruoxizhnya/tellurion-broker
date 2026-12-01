@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 	"time"
@@ -232,6 +233,7 @@ func (m *Mock) execute(req OrderRequest) (OrderAck, error) {
 				LastUpdate:    now,
 				Code:          code,
 				Reason:        reason,
+				ArrivalPrice:  capturedPrice(req.ArrivalPrice),
 			}
 			if code == "insufficient_buying_power" {
 				return ack, fmt.Errorf("%w: %s", ErrInsufficientBuyingPower, reason)
@@ -253,6 +255,7 @@ func (m *Mock) execute(req OrderRequest) (OrderAck, error) {
 		Status:            OrderAccepted,
 		RemainingQuantity: req.Quantity,
 		LastUpdate:        now,
+		ArrivalPrice:      capturedPrice(req.ArrivalPrice),
 	}
 	m.orders[m.stateKey(req.ClientOrderID)] = state
 
@@ -422,6 +425,8 @@ func (m *Mock) QueryOrder(ctx context.Context, clientOrderID string) (*OrderStat
 			return nil, fmt.Errorf("%w: %v", ErrIdempotencyStoreUnavailable, err)
 		}
 		if found {
+			// 到达价不回带：这一笔不是本进程处理过的，就没有捕获事实可透传；
+			// 空着（未覆盖）是诚实的，填 0 或拿别的价顶替不是。
 			return &OrderState{
 				ClientOrderID: clientOrderID,
 				Status:        OrderUnknown,
@@ -673,7 +678,32 @@ func (m *Mock) validate(req OrderRequest) error {
 	if req.OrderType == OrderLimit && req.LimitPrice <= 0 {
 		return fmt.Errorf("%w: limit_price is required for limit orders", ErrInvalidOrder)
 	}
+	if !validArrivalPrice(req.ArrivalPrice) {
+		return fmt.Errorf("%w: arrival_price must be a finite positive captured price (absent = not captured; 0 is not a price)", ErrInvalidOrder)
+	}
 	return nil
+}
+
+// validArrivalPrice 判到达价是否可接受（ADR-048 D5 / contracts §3.2.1）：
+// 缺省（nil）= 未覆盖，合法；有值必须是有限正数。显式 0 / 负值 / NaN / ±Inf
+// 都是脏数据而不是「到达价为零」——NaN 天然不满足 `> 0`。
+func validArrivalPrice(p *float64) bool {
+	if p == nil {
+		return true
+	}
+	v := *p
+	return v > 0 && !math.IsInf(v, 0)
+}
+
+// capturedPrice 把调用方捕获的到达价复制进通道状态：nil 原样返回（不写键 = 未覆盖），
+// 有值则复制一份，避免通道的订单记录随调用方后续改动而变。**不推算**：
+// 无捕获就是 nil，绝不用成交价 / 收盘价 / 0 顶替。
+func capturedPrice(p *float64) *float64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 func (m *Mock) checkAccount(accountID string) error {
